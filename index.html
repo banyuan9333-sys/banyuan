@@ -1,0 +1,3260 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>表达教练 · 实时转录</title>
+<style>
+  * { margin: 0; padding: 0; box-sizing: border-box; }
+
+  :root {
+    --bg: #0d1114;
+    --panel-bg: #15191d;
+    --border: #2a3040;
+    --text: #e1e4ed;
+    --text-dim: #7b8299;
+    --accent: #6c8cff;
+    --accent-warm: #f0a050;
+    --danger: #ff6b7a;
+    --warn: #f0a050;
+    --success: #5ddb9e;
+    --info: #4dc9f6;
+    --filler: #ff6b7a;
+    --vague: #e6b800;
+    /* Design tokens */
+    --radius-sm: 6px;
+    --radius-md: 10px;
+    --radius-lg: 16px;
+    --radius-xl: 24px;
+    --shadow-sm: 0 1px 3px rgba(0,0,0,0.12), 0 1px 2px rgba(0,0,0,0.08);
+    --shadow-md: 0 4px 12px rgba(0,0,0,0.15), 0 2px 4px rgba(0,0,0,0.1);
+    --shadow-lg: 0 8px 30px rgba(0,0,0,0.2), 0 2px 8px rgba(0,0,0,0.12);
+    --shadow-glow: 0 0 20px color-mix(in srgb, var(--accent) 30%, transparent);
+  }
+
+  body {
+    font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", "PingFang SC", "Microsoft YaHei", sans-serif;
+    background: linear-gradient(175deg, var(--bg) 0%, color-mix(in srgb, var(--bg) 96%, var(--accent)) 100%);
+    color: var(--text);
+    height: 100vh;
+    display: flex;
+    flex-direction: column;
+    overflow: hidden;
+  }
+
+  .header {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    padding: 14px 20px;
+    border-bottom: 2px solid var(--border);
+    background: color-mix(in srgb, var(--panel-bg) 94%, transparent);
+    backdrop-filter: blur(16px);
+    -webkit-backdrop-filter: blur(16px);
+  }
+  .header h1 { font-size: 22px; font-weight: 600; letter-spacing: -0.3px; color: var(--text); }
+  .header-timer {
+    display: inline-block;
+    margin-left: 10px;
+    font-size: 20px;
+    font-weight: 600;
+    color: var(--accent);
+    font-variant-numeric: tabular-nums;
+    opacity: 0;
+    transition: opacity 0.3s;
+  }
+  .header-timer.visible { opacity: 1; }
+  .status { display: flex; align-items: center; gap: 8px; font-size: 14px; color: var(--text-dim); }
+  .status-dot {
+    width: 8px; height: 8px; border-radius: 50%;
+    background: var(--border); transition: background 0.3s;
+  }
+  .status-dot.recording { background: var(--danger); animation: pulse 1.2s ease-in-out infinite; }
+  .status-dot.listening { background: var(--info); }
+  .status-dot.offline { background: var(--danger); }
+  @keyframes pulse { 0%,100%{opacity:1;transform:scale(1);} 50%{opacity:0.5;transform:scale(1.3);} }
+
+  .disconnect-banner { display: none; color: var(--danger); font-weight: 600; font-size: 13px; animation: pulse 1s ease-in-out infinite; }
+  .disconnect-banner.show { display: inline; }
+
+  .error-banner {
+    background: rgba(255,107,122,0.12); border: 1px solid var(--danger);
+    border-radius: var(--radius-sm); padding: 16px 20px; margin: 0 20px 12px;
+    font-size: 14px; line-height: 1.7; color: var(--text);
+    cursor: pointer; transition: opacity 0.3s;
+  }
+  .error-banner:hover { opacity: 0.8; }
+
+  .controls { display: flex; gap: 8px; align-items: center; }
+  .btn-icon {
+    width: 36px; height: 36px;
+    padding: 0;
+    border: 1px solid var(--border); border-radius: var(--radius-md);
+    background: transparent; color: var(--text-dim);
+    font-size: 16px; cursor: pointer;
+    transition: all 0.2s; font-family: inherit;
+    display: flex; align-items: center; justify-content: center;
+    line-height: 1;
+  }
+  .btn-icon:hover { border-color: var(--accent); color: var(--accent); }
+  .btn {
+    padding: 8px 18px; border: 1px solid var(--border); border-radius: var(--radius-md);
+    background: transparent; color: var(--text); font-size: 14px;
+    cursor: pointer; transition: all 0.2s; font-family: inherit;
+  }
+  .btn:hover { border-color: var(--accent); color: var(--accent); }
+  .btn-rec { background: var(--danger); border-color: var(--danger); color: #fff; font-weight: 600; }
+  .btn-rec:hover { opacity: 0.85; }
+  .btn-rec.active { background: transparent; border-color: var(--danger); color: var(--danger); }
+
+  .main { display: flex; flex: 1; overflow: hidden; }
+
+  /* Left: Transcript */
+  .transcript-panel {
+    flex: 1; display: flex; flex-direction: column;
+    min-width: 0; border-right: 2px solid var(--border);
+    background: color-mix(in srgb, var(--bg) 92%, transparent);
+    backdrop-filter: blur(12px);
+    -webkit-backdrop-filter: blur(12px);
+  }
+  .transcript-header {
+    padding: 10px 20px; font-size: 12px; color: var(--text-dim);
+    text-transform: uppercase; letter-spacing: 1.5px; line-height: 1;
+    border-bottom: 2px solid var(--border);
+    background: color-mix(in srgb, var(--panel-bg) 94%, transparent);
+    backdrop-filter: blur(8px);
+    -webkit-backdrop-filter: blur(8px);
+    display: flex; align-items: center; justify-content: space-between;
+    height: 42px; box-sizing: border-box;
+  }
+  .transcript-header .btn-copy-text {
+    background: none; border: 1px solid var(--border); border-radius: 6px;
+    color: var(--text-dim); font-size: 12px; padding: 4px 12px;
+    cursor: pointer; transition: all 0.2s; font-family: inherit;
+    text-transform: none; letter-spacing: 0;
+  }
+  .transcript-header .btn-copy-text:hover {
+    border-color: var(--accent); color: var(--accent);
+  }
+  .transcript-header .btn-copy-text.copied {
+    border-color: var(--success); color: var(--success);
+  }
+  .transcript-body {
+    flex: 1; min-width: 0;
+    overflow: hidden auto; padding: 24px;
+    line-height: 2.0; font-size: 26px; letter-spacing: 0.3px;
+    color: var(--text);
+    white-space: pre-line;
+  }
+  .transcript-body::-webkit-scrollbar { width: 6px; }
+  .transcript-body::-webkit-scrollbar-thumb { background: var(--border); border-radius: 3px; }
+  .transcript-body .empty { color: var(--text-dim); font-size: 22px; text-align: center; margin-top: 40px; }
+  .transcript-body .live-cursor {
+    display: inline-block; width: 2px; height: 1.2em;
+    background: var(--accent); animation: blink 1s step-end infinite;
+    vertical-align: text-bottom; margin-left: 2px;
+  }
+  @keyframes blink { 50% { opacity: 0; } }
+
+  /* 口头语 — 红色 */
+  .fw-语气, .fw-连接, .fw-口头禅 {
+    color: var(--filler);
+    background: rgba(255, 107, 122, 0.12);
+    padding: 1px 3px; border-radius: 3px;
+  }
+  /* 好句子 — 绿色 */
+  .good-sentence {
+    color: var(--success);
+    border-bottom: 2px solid rgba(93, 219, 158, 0.4);
+  }
+  /* 模糊词 — 黄色 */
+  .fw-模糊词 {
+    color: var(--vague);
+    background: rgba(230, 184, 0, 0.12);
+    padding: 1px 3px; border-radius: 3px;
+  }
+  /* 笼统词 — 橙色底虚线，点击可替换 */
+  .fw-vague, .vague-word {
+    color: var(--warn);
+    border-bottom: 2px dashed rgba(240, 160, 80, 0.5);
+    cursor: pointer;
+    transition: background 0.2s;
+  }
+  .fw-vague:hover, .vague-word:hover {
+    background: rgba(240, 160, 80, 0.15);
+  }
+  /* 情绪词 — 蓝色积极 / 紫色消极 */
+  .em-积极 {
+    color: #4dc9f6;
+    background: rgba(77, 201, 246, 0.12);
+    padding: 1px 3px; border-radius: 3px;
+  }
+  .em-消极 {
+    color: #c084fc;
+    background: rgba(192, 132, 252, 0.12);
+    padding: 1px 3px; border-radius: 3px;
+  }
+
+  /* Right: Stats */
+  .stats-panel {
+    width: 340px; min-width: 340px;
+    display: flex; flex-direction: column;
+    background: color-mix(in srgb, var(--panel-bg) 94%, transparent);
+    backdrop-filter: blur(12px);
+    -webkit-backdrop-filter: blur(12px);
+    overflow-y: auto;
+    transition: all 0.35s cubic-bezier(0.4, 0, 0.2, 1);
+  }
+  .stats-panel.dimmed {
+    opacity: 0.55; pointer-events: none;
+  }
+  .stats-panel::-webkit-scrollbar { width: 4px; }
+  .stats-panel::-webkit-scrollbar-thumb { background: var(--border); border-radius: 2px; }
+  .stats-header {
+    padding: 10px 20px; font-size: 12px; color: var(--text-dim);
+    text-transform: uppercase; letter-spacing: 1px; line-height: 1;
+    border-bottom: 2px solid var(--border);
+    background: var(--panel-bg);
+    display: flex; align-items: center; justify-content: space-between;
+    height: 42px; box-sizing: border-box;
+  }
+  .stats-header.breathing {
+    animation: statsBreathe 2.5s ease-in-out infinite;
+    color: var(--accent);
+  }
+  @keyframes statsBreathe {
+    0%, 100% { opacity: 0.5; }
+    50% { opacity: 1; }
+  }
+  .hide-during-rec { transition: opacity 0.3s ease, max-height 0.3s ease; }
+  .stats-panel.dimmed .hide-during-rec {
+    opacity: 0; max-height: 0; overflow: hidden;
+    padding-top: 0; padding-bottom: 0; margin: 0;
+    border: none;
+  }
+  .stats-section { padding: 10px 16px; border-bottom: 1px solid var(--border); }
+  .stats-section h3 {
+    font-size: 12px; color: var(--text-dim); text-transform: uppercase;
+    letter-spacing: 1px; margin-bottom: 8px; font-weight: 500;
+  }
+  .stat-row {
+    display: flex; justify-content: space-between; align-items: center;
+    padding: 3px 0; font-size: 14px;
+  }
+  .stat-value { font-weight: 600; font-variant-numeric: tabular-nums; }
+  .stat-value.bad { color: var(--danger); }
+  .stat-value.warn { color: var(--warn); }
+  .stat-value.good { color: var(--success); }
+  .stat-value.bad { color: var(--danger); }
+  .stat-value.warn { color: var(--warn); }
+
+  .filler-bar { margin-bottom: 6px; }
+  .filler-bar-label { display: flex; justify-content: space-between; font-size: 12px; margin-bottom: 3px; }
+  .filler-bar-track {
+    height: 4px; background: var(--border); border-radius: 2px; overflow: hidden;
+  }
+  .filler-bar-fill { height: 100%; border-radius: 2px; transition: width 0.4s ease; }
+  .filler-bar-fill.filler { background: var(--filler); }
+  .filler-bar-fill.vague { background: var(--vague); }
+
+  .legend {
+    display: flex; gap: 10px; padding: 6px 16px;
+    font-size: 12px; color: var(--text-dim);
+  }
+  .legend-item { display: flex; align-items: center; gap: 4px; }
+  .legend-dot { width: 8px; height: 8px; border-radius: 2px; }
+  .legend-dot.ld-filler { background: var(--filler); }
+  .legend-dot.ld-vague { background: var(--vague); }
+
+  .no-data { color: var(--text-dim); font-size: 13px; text-align: center; padding: 20px; }
+
+  /* Floating Record Button */
+  .fab-record {
+    position: fixed;
+    bottom: 36px;
+    left: 50%;
+    transform: translateX(-50%);
+    width: 64px; height: 64px;
+    border-radius: 50%;
+    border: none;
+    background: var(--accent);
+    color: #fff;
+    font-size: 15px; font-weight: 700;
+    cursor: pointer; z-index: 100;
+    font-family: inherit; letter-spacing: 1px;
+    box-shadow: 0 4px 28px color-mix(in srgb, var(--accent) 45%, transparent),
+                0 2px 8px rgba(0,0,0,0.2);
+    transition: all 0.35s cubic-bezier(0.4, 0, 0.2, 1);
+  }
+  .fab-record:hover {
+    transform: translateX(-50%) scale(1.08);
+    box-shadow: 0 6px 36px color-mix(in srgb, var(--accent) 60%, transparent),
+                0 4px 12px rgba(0,0,0,0.25);
+  }
+  .fab-record:active { transform: translateX(-50%) scale(0.95); }
+  .fab-record.active {
+    background: var(--panel-bg);
+    border: 2px solid var(--accent);
+    color: var(--accent);
+    box-shadow: 0 0 24px color-mix(in srgb, var(--accent) 30%, transparent);
+    animation: fabPulse 1.5s ease-in-out infinite;
+  }
+  @keyframes fabPulse {
+    0%, 100% { box-shadow: 0 0 16px color-mix(in srgb, var(--accent) 20%, transparent); }
+    50% { box-shadow: 0 0 32px color-mix(in srgb, var(--accent) 50%, transparent); }
+  }
+
+  /* Floating Report Button */
+  .fab-report {
+    position: fixed;
+    bottom: 112px;
+    left: 50%;
+    width: 56px; height: 56px;
+    border-radius: 50%;
+    border: none;
+    background: var(--accent);
+    color: #fff;
+    font-size: 20px;
+    cursor: pointer; z-index: 100;
+    opacity: 0; transform: translateX(-50%) scale(0.8);
+    transition: all 0.35s cubic-bezier(0.4, 0, 0.2, 1);
+    pointer-events: none;
+    box-shadow: 0 3px 18px color-mix(in srgb, var(--accent) 30%, transparent),
+                0 1px 4px rgba(0,0,0,0.15);
+  }
+  .fab-report.visible {
+    opacity: 1; transform: translateX(-50%) scale(1);
+    pointer-events: auto;
+  }
+  .fab-report.ready {
+    animation: fabFlash 0.3s ease-out 1;
+  }
+  @keyframes fabFlash {
+    0% { box-shadow: 0 0 0 color-mix(in srgb, var(--accent) 0%, transparent); }
+    50% { box-shadow: 0 0 40px var(--accent), 0 0 60px color-mix(in srgb, var(--accent) 60%, transparent); }
+    100% { box-shadow: 0 3px 18px color-mix(in srgb, var(--accent) 30%, transparent), 0 1px 4px rgba(0,0,0,0.15); }
+  }
+
+  /* Stats Panel Toggle */
+  .stats-toggle {
+    background: none; border: none;
+    color: var(--text-dim); cursor: pointer;
+    font-size: 12px; padding: 2px 6px;
+    border-radius: var(--radius-sm);
+    transition: all 0.3s;
+    font-family: inherit;
+  }
+  .stats-toggle:hover { color: var(--accent); }
+  .stats-panel.collapsed .stats-toggle { transform: rotate(180deg); }
+  .stats-panel.collapsed {
+    width: 0 !important; min-width: 0 !important;
+    padding: 0 !important; border: none !important;
+    opacity: 0; pointer-events: none; overflow: hidden;
+  }
+  /* Expand tab — visible when panel collapsed */
+  .stats-expand-tab {
+    position: fixed;
+    right: 0; top: 50%;
+    transform: translateY(-50%);
+    background: var(--panel-bg);
+    border: 1px solid var(--border);
+    border-right: none;
+    border-radius: var(--radius-md) 0 0 var(--radius-md);
+    color: var(--text-dim);
+    font-size: 12px;
+    padding: 10px 5px;
+    cursor: pointer; z-index: 50;
+    opacity: 0; pointer-events: none;
+    transition: all 0.35s;
+    font-family: inherit;
+    line-height: 1;
+  }
+  .stats-expand-tab:hover { color: var(--accent); border-color: var(--accent); }
+  .stats-expand-tab.visible { opacity: 1; pointer-events: auto; }
+  .transcript-panel {
+    transition: flex 0.35s cubic-bezier(0.4, 0, 0.2, 1);
+  }
+
+  /* Scanlines Overlay — hidden by default, shown by cyberpunk theme */
+  .scanlines {
+    display: none;
+    position: fixed; inset: 0; pointer-events: none; z-index: 999;
+    background: repeating-linear-gradient(
+      0deg,
+      transparent,
+      transparent 2px,
+      rgba(0,0,0,0.04) 2px,
+      rgba(0,0,0,0.04) 4px
+    );
+  }
+
+  /* Copy Button */
+  .btn-copy {
+    background: #2a2a3e; border-color: #3a3a5e;
+    color: #ccc; font-size: 13px; padding: 6px 14px;
+    cursor: pointer; border-radius: var(--radius-sm);
+    transition: all 0.2s;
+  }
+  .btn-copy:hover { background: #3a3a5e; color: #fff; }
+  .btn-copy.copied { background: #1a3a2a; border-color: #2a5a3a; color: var(--success); }
+
+  /* Report Modal */
+  .modal-overlay {
+    display: none; position: fixed; inset: 0; z-index: 100;
+    background: rgba(0,0,0,0.7); backdrop-filter: blur(4px);
+    -webkit-backdrop-filter: blur(4px);
+    justify-content: center; align-items: flex-start;
+    overflow-y: auto; padding: 40px 20px;
+  }
+  .modal-overlay.show { display: flex; }
+  .modal {
+    background: var(--panel-bg); border: 1px solid var(--border);
+    border-radius: var(--radius-lg); max-width: 780px; width: 100%;
+    box-shadow: var(--shadow-lg);
+  }
+  .modal-header {
+    display: flex; justify-content: space-between; align-items: center;
+    padding: 20px 28px; border-bottom: 1px solid var(--border);
+  }
+  .modal-header h2 { font-size: 22px; font-weight: 600; }
+  .modal-close {
+    background: none; border: none; color: var(--text-dim);
+    font-size: 26px; cursor: pointer; padding: 4px 8px; border-radius: var(--radius-sm);
+  }
+  .modal-close:hover { color: var(--text); background: var(--border); }
+  .modal-body { padding: 24px 28px; }
+  .modal-body h3 {
+    font-size: 14px; color: var(--text-dim); text-transform: uppercase;
+    letter-spacing: 1.2px; margin: 22px 0 14px; font-weight: 500;
+  }
+  .modal-body h3:first-child { margin-top: 0; }
+
+  .report-overview {
+    display: grid; grid-template-columns: repeat(4, 1fr);
+    gap: 12px; margin-bottom: 8px;
+  }
+  .report-card {
+    background: var(--bg); border: 1px solid var(--border);
+    border-radius: var(--radius-sm); padding: 14px 16px; text-align: center;
+  }
+  .report-card .label { font-size: 12px; color: var(--text-dim); margin-bottom: 4px; }
+  .report-card .value { font-size: 28px; font-weight: 700; }
+  .report-card .value.red { color: var(--filler); }
+  .report-card .value.green { color: var(--accent); text-shadow: 0 0 20px rgba(240,160,80,0.3); }
+  .report-card .value.blue { color: var(--accent); }
+
+  .report-row { display: flex; justify-content: space-between; padding: 7px 0; font-size: 15px; }
+  .report-row .r-label { color: var(--text-dim); }
+  .report-row .r-value { font-weight: 600; }
+  .report-row .r-value.bad { color: var(--filler); }
+  .report-row .r-value.warn { color: var(--warn); }
+  .report-row .r-value.good { color: var(--success); }
+
+  .report-section {
+    background: var(--bg); border: 1px solid var(--border);
+    border-radius: var(--radius-sm); padding: 16px; margin-bottom: 12px;
+  }
+  .report-section h4 {
+    font-size: 12px; color: var(--text-dim); letter-spacing: 0.8px;
+    margin-bottom: 10px; font-weight: 500;
+  }
+  .report-tag {
+    display: inline-block; padding: 2px 8px; border-radius: 4px;
+    font-size: 11px; margin-right: 4px; margin-bottom: 4px;
+  }
+  .report-tag.filler { background: rgba(255,107,122,0.15); color: var(--filler); }
+  .report-tag.vague { background: rgba(230,184,0,0.15); color: var(--vague); }
+
+  .report-fix { margin-bottom: 10px; }
+  .report-fix .orig { color: var(--filler); font-size: 13px; margin-bottom: 2px; }
+  .report-fix .orig::before { content: "原文："; color: var(--text-dim); }
+  .report-fix .sugg { color: var(--vague); font-size: 13px; }
+  .report-fix .sugg::before { content: "建议："; color: var(--text-dim); }
+
+  .report-placeholder {
+    padding: 14px 18px; border: 1px dashed var(--border);
+    border-radius: 8px; color: var(--text-dim); font-size: 14px;
+    text-align: center; margin-bottom: 12px;
+  }
+
+  /* LLM 报告内容样式 */
+  .report-section table {
+    width: 100%; border-collapse: collapse; margin: 8px 0;
+    font-size: 14px; table-layout: fixed;
+  }
+  .report-section table th,
+  .report-section table td {
+    padding: 10px 12px; border: 1px solid var(--border);
+    text-align: left; line-height: 1.8;
+    overflow-wrap: break-word;
+  }
+  /* 维度列：窄 + 一行 */
+  .report-section table td:first-child,
+  .report-section table th:first-child {
+    width: 4.5em; white-space: nowrap; text-align: center; font-weight: 600;
+  }
+  /* 评数列：窄 + 一行 */
+  .report-section table td:nth-child(2),
+  .report-section table th:nth-child(2) {
+    width: 5em; white-space: nowrap; text-align: center; font-weight: 600;
+  }
+  /* 说明列：自适应剩余宽度，自然多行 */
+  .report-section table td:last-child {
+    text-align: left; line-height: 1.8;
+  }
+  .report-section table th {
+    background: rgba(108,140,255,0.1); color: var(--accent);
+    font-weight: 600; text-align: center; font-size: 13px;
+  }
+  /* 斑马纹 + 分数颜色 */
+  .report-section table tr:nth-child(even) td {
+    background: rgba(255,255,255,0.03);
+  }
+  .report-section table td:first-child { color: var(--text); }
+  .report-section table td:nth-child(2) {
+    font-size: 16px;
+  }
+  .report-section h3 {
+    font-size: 15px; color: var(--accent); margin: 28px 0 12px;
+    font-weight: 700; padding-bottom: 8px;
+    border-bottom: 1px solid rgba(108,140,255,0.2);
+  }
+  .report-section h3:first-child { margin-top: 0; }
+  .report-section h4 {
+    font-size: 14px; color: var(--text); margin: 16px 0 8px;
+    font-weight: 600;
+  }
+  .report-section p {
+    margin: 10px 0; line-height: 1.9; font-size: 15px;
+    color: var(--text-dim);
+  }
+  .report-section strong { color: var(--text); font-weight: 700; }
+  .report-section em { color: var(--warn); font-style: normal; }
+
+  /* 列表样式 */
+  .report-section ul, .report-section ol {
+    padding-left: 20px; margin: 8px 0;
+  }
+  .report-section li {
+    margin: 8px 0; line-height: 1.8; font-size: 14px;
+    color: var(--text-dim);
+  }
+  .report-section li strong { color: var(--text); }
+  .report-good { 
+    color: var(--success); display: block; 
+    padding: 8px 14px; margin: 6px 0;
+    border-left: 3px solid var(--success);
+    background: rgba(93, 219, 158, 0.06);
+    border-radius: 0 6px 6px 0;
+  }
+  .report-bad { 
+    color: var(--filler); display: block;
+    padding: 8px 14px; margin: 6px 0;
+    border-left: 3px solid var(--filler);
+    background: rgba(255, 107, 122, 0.06);
+    border-radius: 0 6px 6px 0;
+  }
+  .report-improve { color: var(--accent); }
+
+  /* Settings Modal */
+  .settings-overlay {
+    display: none; position: fixed; inset: 0; z-index: 200;
+    background: rgba(0,0,0,0.7); backdrop-filter: blur(4px);
+    -webkit-backdrop-filter: blur(4px);
+    justify-content: center;
+    align-items: center;
+  }
+  .settings-overlay.show { display: flex; }
+  .settings-box {
+    background: var(--panel-bg); border: 1px solid var(--border);
+    border-radius: var(--radius-lg); width: 520px; max-height: 80vh;
+    overflow-y: auto; padding: 24px 28px;
+    box-shadow: var(--shadow-lg);
+  }
+  .settings-box h2 { font-size: 18px; margin-bottom: 20px; }
+  .settings-row { margin-bottom: 14px; }
+  .settings-row label { display: block; font-size: 12px; color: var(--text-dim); margin-bottom: 4px; text-transform: uppercase; letter-spacing: 0.8px; }
+  .settings-row input, .settings-row select, .settings-row textarea {
+    width: 100%; padding: 10px 12px; border: 1px solid var(--border);
+    border-radius: var(--radius-md); background: var(--bg); color: var(--text);
+    font-size: 14px; font-family: inherit;
+  }
+  .settings-row textarea { min-height: 120px; resize: vertical; font-size: 13px; }
+  .settings-row input:focus, .settings-row textarea:focus, .settings-row select:focus {
+    outline: none; border-color: var(--accent);
+  }
+  .settings-actions { display: flex; gap: 10px; justify-content: flex-end; margin-top: 20px; }
+  .btn-save { background: var(--accent); border: none; color: #fff; padding: 10px 24px; border-radius: var(--radius-md); cursor: pointer; font-weight: 600; font-family: inherit; }
+
+  /* History Modal */
+  .history-overlay {
+    display: none; position: fixed; inset: 0; z-index: 200;
+    background: rgba(0,0,0,0.7); backdrop-filter: blur(4px);
+    -webkit-backdrop-filter: blur(4px);
+    justify-content: center;
+    align-items: flex-start; overflow-y: auto; padding: 40px 20px;
+  }
+  .history-overlay.show { display: flex; }
+  .history-box {
+    background: var(--panel-bg); border: 1px solid var(--border);
+    border-radius: var(--radius-lg); max-width: 600px; width: 100%; max-height: 80vh;
+    overflow-y: auto; box-shadow: var(--shadow-lg);
+  }
+  .history-box h2 {
+    padding: 20px 24px; font-size: 18px; margin: 0;
+    border-bottom: 1px solid var(--border);
+  }
+  .history-list { padding: 8px 0; }
+  .history-item {
+    padding: 14px 24px; cursor: pointer; transition: background 0.15s;
+    border-bottom: 1px solid rgba(42,45,58,0.5);
+  }
+  .history-item:hover { background: rgba(108,140,255,0.06); }
+  .history-item:last-child { border-bottom: none; }
+  .history-item .hi-header {
+    display: flex; justify-content: space-between; align-items: center;
+    margin-bottom: 6px;
+  }
+  .history-item .hi-date { font-size: 14px; color: var(--text); font-weight: 600; }
+  .history-item .hi-score {
+    font-size: 16px; font-weight: 700; padding: 2px 10px;
+    border-radius: var(--radius-sm);
+  }
+  .history-item .hi-score.high { background: rgba(240,160,80,0.12); color: var(--accent); }
+  .history-item .hi-score.mid { background: rgba(108,140,255,0.12); color: var(--accent); }
+  .history-item .hi-score.low { background: rgba(255,107,122,0.12); color: var(--danger); }
+  .history-item .hi-meta {
+    font-size: 12px; color: var(--text-dim); line-height: 1.6;
+  }
+  .history-item .hi-compare {
+    font-size: 12px; margin-top: 4px;
+    padding: 4px 10px; border-radius: var(--radius-sm); display: inline-block;
+  }
+  .history-item .hi-compare.better {
+    color: var(--success); background: rgba(93, 219, 158, 0.08);
+  }
+  .history-item .hi-compare.worse {
+    color: var(--danger); background: rgba(255,107,122,0.08);
+  }
+  .history-empty {
+    text-align: center; padding: 40px 20px; color: var(--text-dim);
+    font-size: 14px;
+  }
+  .history-actions {
+    display: flex; justify-content: flex-end; padding: 12px 24px;
+    border-top: 1px solid var(--border); gap: 8px;
+  }
+  .btn-danger-text {
+    background: none; border: none; color: var(--danger); font-size: 13px;
+    cursor: pointer; padding: 8px 12px; border-radius: var(--radius-sm); opacity: 0.7;
+    font-family: inherit;
+  }
+  .no-data { color: var(--text-dim); font-size: 11px; text-align: center; padding: 10px; }
+  .btn-danger-text:hover { opacity: 1; background: rgba(255,107,122,0.1); }
+
+  /* Coach tip history */
+  .coach-history { max-height: 150px; overflow-y: auto; }
+  .coach-history::-webkit-scrollbar { width: 4px; }
+  .coach-history::-webkit-scrollbar-thumb { background: var(--border); border-radius: 2px; }
+  .coach-history .ch-item {
+    display: flex; align-items: flex-start; gap: 6px;
+    padding: 5px 0; font-size: 12px; line-height: 1.4;
+    border-bottom: 1px solid rgba(42,45,58,0.3);
+  }
+  .coach-history .ch-item:last-child { border-bottom: none; }
+  .coach-history .ch-icon { font-size: 12px; flex-shrink: 0; margin-top: 1px; }
+  .coach-history .ch-text { flex: 1; color: var(--text-dim); }
+  .coach-history .ch-time {
+    font-size: 10px; color: var(--text-dim);
+    opacity: 0.5; flex-shrink: 0; margin-top: 1px;
+    font-variant-numeric: tabular-nums;
+  }
+  .coach-history .ch-empty {
+    text-align: center; padding: 8px; color: var(--text-dim); font-size: 11px;
+  }
+
+  /* Loading skeleton */
+  .skeleton-loading { padding: 8px 0; }
+  .skeleton-loading .progress-track {
+    height: 4px; background: var(--border); border-radius: 2px;
+    margin-bottom: 16px; overflow: hidden;
+  }
+  .skeleton-loading .progress-fill {
+    height: 100%; width: 0%; background: var(--accent); border-radius: 2px;
+    animation: progressPulse 8s ease-in-out infinite;
+  }
+  @keyframes progressPulse {
+    0% { width: 5%; }
+    30% { width: 25%; }
+    60% { width: 55%; }
+    85% { width: 75%; }
+    100% { width: 90%; }
+  }
+  .skeleton-loading .stage-list {
+    display: flex; flex-direction: column; gap: 8px; margin-bottom: 16px;
+  }
+  .skeleton-loading .stage-item {
+    display: flex; align-items: center; gap: 8px;
+    font-size: 13px; color: var(--text-dim);
+  }
+  .skeleton-loading .stage-dot {
+    width: 8px; height: 8px; border-radius: 50%; flex-shrink: 0;
+    background: var(--border);
+  }
+  .skeleton-loading .stage-dot.done {
+    background: var(--success);
+  }
+  .skeleton-loading .stage-dot.active {
+    background: var(--accent); animation: pulse 1.2s ease-in-out infinite;
+  }
+  .skeleton-loading .stage-item.done { color: var(--text-dim); }
+  .skeleton-loading .stage-item.active { color: var(--text); font-weight: 600; }
+  .skeleton-blocks {
+    display: flex; flex-direction: column; gap: 8px;
+  }
+  .skeleton-block {
+    height: 14px; background: var(--border); border-radius: 4px;
+    animation: shimmer 1.8s ease-in-out infinite;
+    opacity: 0.6;
+  }
+  .skeleton-block:nth-child(1) { width: 90%; }
+  .skeleton-block:nth-child(2) { width: 70%; }
+  .skeleton-block:nth-child(3) { width: 85%; }
+  .skeleton-block:nth-child(4) { width: 50%; }
+  .skeleton-block:nth-child(5) { width: 75%; }
+  @keyframes shimmer {
+    0%, 100% { opacity: 0.4; }
+    50% { opacity: 0.8; }
+  }
+
+  /* Welcome card */
+  .welcome-card {
+    padding: 30px 24px; text-align: center;
+  }
+  .welcome-card h2 { font-size: 22px; font-weight: 600; margin-bottom: 8px; }
+  .welcome-card .wc-sub { font-size: 14px; color: var(--text-dim); margin-bottom: 24px; line-height: 1.6; }
+  .welcome-card .wc-features {
+    display: flex; gap: 16px; justify-content: center; margin-bottom: 28px; flex-wrap: wrap;
+  }
+  .welcome-card .wc-feat {
+    padding: 10px 16px; border-radius: var(--radius-md); font-size: 13px;
+    background: var(--bg); border: 1px solid var(--border);
+  }
+  .welcome-card .wc-feat span { font-size: 18px; display: block; margin-bottom: 4px; }
+  .welcome-card .wc-sample {
+    background: var(--bg); border: 1px solid var(--border);
+    border-radius: var(--radius-md); padding: 16px 20px; margin: 0 auto 20px;
+    max-width: 500px; text-align: left; font-size: 15px;
+    line-height: 1.9; color: var(--text-dim);
+  }
+  .welcome-card .wc-sample-label {
+    font-size: 11px; color: var(--text-dim); text-transform: uppercase;
+    letter-spacing: 1.2px; margin-bottom: 8px;
+  }
+  .welcome-card .wc-actions { display: flex; gap: 10px; justify-content: center; flex-wrap: wrap; }
+  .welcome-card .wc-actions .btn {
+    padding: 10px 20px; border-radius: var(--radius-md); font-size: 14px;
+    cursor: pointer; font-family: inherit; font-weight: 600;
+  }
+  .welcome-card .btn-sample-copy {
+    background: var(--bg); border: 1px solid var(--accent); color: var(--accent);
+  }
+  .welcome-card .btn-sample-copy:hover { background: rgba(108,140,255,0.1); }
+  .welcome-card .wc-hint { margin-top: 20px; font-size: 12px; color: var(--text-dim); opacity: 0.6; }
+
+  /* Teleprompter bar */
+  .teleprompter {
+    background: rgba(108,140,255,0.06); border-bottom: 1px solid var(--border);
+    padding: 10px 20px; font-size: 14px; color: var(--text-dim);
+    line-height: 1.7; position: relative;
+  }
+  .teleprompter .tp-label {
+    font-size: 10px; color: var(--accent); text-transform: uppercase;
+    letter-spacing: 1px; margin-bottom: 4px;
+  }
+  .teleprompter .tp-close {
+    position: absolute; top: 8px; right: 12px;
+    background: none; border: none; color: var(--text-dim);
+    cursor: pointer; font-size: 16px; padding: 2px 6px;
+  }
+  .teleprompter .tp-close:hover { color: var(--text); }
+
+  /* ===== Coach Bar ===== */
+  /* Coach Bar — centered */
+  .coach-bar {
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    gap: 10px;
+    padding: 10px 20px;
+    background: color-mix(in srgb, var(--panel-bg) 94%, transparent);
+    border-bottom: 1px solid var(--border);
+    min-height: 48px;
+    transition: all 0.3s ease;
+    backdrop-filter: blur(8px);
+    -webkit-backdrop-filter: blur(8px);
+  }
+  .coach-avatar-wrap {
+    flex-shrink: 0;
+    width: 36px; height: 36px;
+    display: flex; align-items: center; justify-content: center;
+    transition: transform 0.35s cubic-bezier(0.34, 1.56, 0.64, 1);
+  }
+  .coach-avatar-wrap.bounce {
+    animation: avatarBounce 0.5s cubic-bezier(0.34, 1.56, 0.64, 1);
+  }
+  @keyframes avatarBounce {
+    0% { transform: scale(1); }
+    30% { transform: scale(1.12); }
+    60% { transform: scale(0.96); }
+    100% { transform: scale(1); }
+  }
+  .coach-avatar-wrap svg { display: block; width: 36px; height: 36px; }
+  .coach-bubble {
+    background: rgba(255,255,255,0.06);
+    border-radius: var(--radius-md);
+    padding: 7px 16px;
+    display: flex; align-items: center;
+    transition: all 0.35s ease;
+    max-width: 600px;
+    animation: bubbleIn 0.35s ease;
+  }
+  @keyframes bubbleIn {
+    0% { opacity: 0; transform: translateY(-4px); }
+    100% { opacity: 1; transform: translateY(0); }
+  }
+  .coach-bubble:empty,
+  .coach-bubble.idle { display: none; }
+  .coach-text {
+    font-size: 16px;
+    color: var(--text-dim);
+    line-height: 1.5;
+    text-align: center;
+    transition: all 0.3s ease;
+  }
+  .coach-text.switching { opacity: 0; transform: translateY(-2px); }
+  .coach-text.tip { color: var(--accent); font-weight: 500; }
+  .coach-text.good { color: var(--success); font-weight: 500; }
+  .coach-text.vague { color: var(--warn); font-weight: 600; }
+  .coach-text.warn { color: var(--warn); }
+
+  /* ===== Minimal Immersive Layout ===== */
+  body.minimal .header { display: none; }
+  body.minimal .coach-bar {
+    position: fixed; top: 0; left: 0; right: 0; z-index: 50;
+    background: transparent; border-bottom: none;
+    justify-content: center; padding: 14px 24px;
+    min-height: auto; backdrop-filter: none;
+  }
+  body.minimal .coach-bubble {
+    background: none; padding: 0;
+    animation: none;
+  }
+  body.minimal .coach-text { font-size: 14px; }
+  body.minimal .coach-avatar-wrap {
+    width: 40px; height: 40px;
+  }
+  body.minimal .coach-avatar-wrap svg { width: 40px; height: 40px; }
+  body.minimal .stats-panel { display: none; }
+  body.minimal .transcript-panel {
+    border-right: none; background: transparent;
+    backdrop-filter: none; -webkit-backdrop-filter: none;
+  }
+  body.minimal .transcript-header {
+    display: none;
+  }
+  body.minimal .transcript-body {
+    padding: 52px 32px 24px;
+    font-size: 30px; line-height: 2.2;
+  }
+  body.minimal .transcript-body .empty {
+    margin-top: 220px;
+  }
+  body.minimal .legend { display: none; }
+  body.minimal .teleprompter { display: none !important; }
+  body.minimal .fab-record { bottom: 40px; font-size: 22px; font-weight: 400; }
+  body.minimal .fab-record.active {
+    border: none;
+    box-shadow: 0 4px 20px rgb(255 107 122 / 35%);
+    background: var(--danger);
+    color: #fff;
+  }
+  body.minimal .fab-report { bottom: 116px; }
+
+  /* Floating mini stats card */
+  .mini-stats-wrap {
+    display: none;
+    position: fixed;
+    bottom: 48px; right: 24px;
+    z-index: 100;
+  }
+  body.minimal .mini-stats-wrap { display: block; }
+  .mini-stats .ms-timer {
+    text-align: center;
+    font-size: 28px;
+    font-weight: 700;
+    font-variant-numeric: tabular-nums;
+    color: var(--text);
+    opacity: 0; transition: opacity 0.3s;
+    padding-bottom: 8px;
+    margin-bottom: 8px;
+    border-bottom: 1px solid var(--border);
+  }
+  .mini-stats .ms-timer.on { opacity: 1; }
+  .mini-stats {
+    background: color-mix(in srgb, var(--panel-bg) 90%, transparent);
+    backdrop-filter: blur(16px);
+    -webkit-backdrop-filter: blur(16px);
+    border: 1px solid var(--border);
+    border-radius: var(--radius-lg);
+    padding: 12px 16px;
+    box-shadow: var(--shadow-lg);
+    transition: all 0.4s cubic-bezier(0.4, 0, 0.2, 1);
+    min-width: 158px;
+  }
+  .mini-stats .ms-row {
+    display: flex; justify-content: space-between; align-items: baseline;
+    padding: 3px 0;
+    color: var(--text-dim);
+  }
+  .mini-stats .ms-row:first-child { padding-top: 0; }
+  .mini-stats .ms-row:last-child { padding-bottom: 0; }
+  .mini-stats .ms-label { font-size: 11px; opacity: 0.7; }
+  .mini-stats .ms-value {
+    font-weight: 600; font-variant-numeric: tabular-nums;
+    color: var(--text); font-size: 14px;
+  }
+  .mini-stats .ms-value.good { color: var(--success); }
+  .mini-stats .ms-value.warn { color: var(--warn); }
+  .mini-stats .ms-value.bad { color: var(--danger); }
+
+  /* Minimal mode: floating ball (iOS AssistiveTouch style) */
+  .float-ball {
+    display: none;
+    position: fixed; top: 14px; right: 18px; z-index: 100;
+  }
+  body.minimal .float-ball { display: block; }
+  .float-ball-btn {
+    width: 40px; height: 40px;
+    padding: 0; border: 1px solid var(--border);
+    background: color-mix(in srgb, var(--panel-bg) 92%, transparent);
+    backdrop-filter: blur(16px);
+    -webkit-backdrop-filter: blur(16px);
+    color: var(--accent);
+    font-size: 14px; cursor: pointer;
+    border-radius: 50%;
+    transition: all 0.25s ease;
+    box-shadow: var(--shadow-sm);
+    display: flex; align-items: center; justify-content: center;
+    letter-spacing: 2px;
+  }
+  .float-ball-btn:hover {
+    background: color-mix(in srgb, var(--panel-bg) 96%, transparent);
+    border-color: var(--border);
+    box-shadow: var(--shadow-md);
+  }
+  .float-ball.open .float-ball-btn {
+    color: var(--text-dim);
+    border-color: var(--border);
+  }
+
+  .float-ball-menu {
+    position: absolute; top: 48px; right: 0;
+    background: color-mix(in srgb, var(--panel-bg) 92%, transparent);
+    backdrop-filter: blur(20px);
+    -webkit-backdrop-filter: blur(20px);
+    border: 1px solid var(--border);
+    border-radius: var(--radius-lg);
+    padding: 6px;
+    box-shadow: var(--shadow-lg);
+    opacity: 0;
+    transform: translateY(-8px) scale(0.95);
+    pointer-events: none;
+    transition: all 0.25s cubic-bezier(0.4, 0, 0.2, 1);
+    min-width: 150px;
+  }
+  .float-ball.open .float-ball-menu {
+    opacity: 1;
+    transform: translateY(0) scale(1);
+    pointer-events: auto;
+  }
+  .float-ball-item {
+    display: block; width: 100%;
+    padding: 9px 14px;
+    border: none; background: none;
+    color: var(--text-dim);
+    font-size: 14px; text-align: left; cursor: pointer;
+    border-radius: var(--radius-sm);
+    transition: all 0.15s;
+    font-family: inherit;
+  }
+  .float-ball-item:hover {
+    background: rgba(0,0,0,0.04);
+    color: var(--text);
+  }
+</style>
+</head>
+<body>
+
+<div class="header">
+  <div><h1>表达教练 <span id="headerTimer" class="header-timer"></span></h1></div>
+  <div class="status">
+    <div class="status-dot" id="statusDot"></div>
+    <span id="statusText">准备就绪</span>
+    <span id="disconnectBanner" class="disconnect-banner">⚠️ 后端连接断开</span>
+  </div>
+  <div class="controls">
+    <button class="btn-icon" id="btnReset" title="清空">🗑</button>
+    <button class="btn-icon" id="btnHistory" title="历史报告">📋</button>
+    <button class="btn-icon" id="btnSettings" title="设置">⚙</button>
+  </div>
+</div>
+
+<!-- 教练横条 -->
+<div class="coach-bar" id="coachBar">
+  <div class="coach-avatar-wrap">
+    <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 40 40" width="36" height="36">
+      <!-- antenna -->
+      <line x1="20" y1="1" x2="20" y2="6" stroke="var(--accent)" stroke-width="1.5" stroke-linecap="round"/>
+      <circle cx="20" cy="0" r="2" fill="var(--accent)"/>
+      <!-- head -->
+      <rect x="6" y="6" width="28" height="24" rx="4" fill="var(--panel-bg)" stroke="var(--accent)" stroke-width="1.3"/>
+      <!-- ear bolts -->
+      <rect x="4" y="14" width="3" height="8" rx="1" fill="var(--accent)" opacity="0.5"/>
+      <rect x="33" y="14" width="3" height="8" rx="1" fill="var(--accent)" opacity="0.5"/>
+      <!-- eyes -->
+      <circle cx="15" cy="17" r="3.5" fill="var(--accent)"/>
+      <circle cx="25" cy="17" r="3.5" fill="var(--accent)"/>
+      <circle cx="15" cy="17" r="1.5" fill="#fff"/>
+      <circle cx="25" cy="17" r="1.5" fill="#fff"/>
+      <!-- mouth grille -->
+      <rect x="14" y="24" width="12" height="2" rx="1" fill="var(--accent)" opacity="0.7"/>
+      <rect x="14" y="27" width="12" height="1.2" rx="0.6" fill="var(--accent)" opacity="0.4"/>
+      <!-- chest dots -->
+      <circle cx="14" cy="33" r="1" fill="var(--accent)" opacity="0.5"/>
+      <circle cx="20" cy="33" r="1" fill="var(--accent)" opacity="0.5"/>
+      <circle cx="26" cy="33" r="1" fill="var(--accent)" opacity="0.5"/>
+    </svg>
+  </div>
+  <div class="coach-bubble">
+    <span class="coach-text" id="coachBarText">准备好了就开始吧！</span>
+  </div>
+</div>
+
+<div class="main">
+  <!-- 左：字幕 -->
+  <div class="transcript-panel">
+    <div class="transcript-header">实时字幕 <button class="btn-copy-text" id="btnCopyText" onclick="copyFullText()">📋 复制原文</button></div>
+    <div class="teleprompter" id="teleprompter" style="display:none;">
+      <div class="tp-label">📖 参考文本</div>
+      <span id="tpText"></span>
+      <button class="tp-close" onclick="document.getElementById('teleprompter').style.display='none'">&times;</button>
+    </div>
+    <div class="transcript-body" id="transcriptBody">
+      <div class="empty">点击「开始」，开始表达练习</div>
+    </div>
+    <div class="legend">
+      <div class="legend-item"><span class="legend-dot ld-filler"></span> 口头语</div>
+      <div class="legend-item"><span class="legend-dot ld-vague"></span> 模糊词</div>
+      <div class="legend-item"><span class="legend-dot" style="background:#4dc9f6"></span> 积极</div>
+      <div class="legend-item"><span class="legend-dot" style="background:#c084fc"></span> 消极</div>
+    </div>
+  </div>
+
+  <!-- 右：统计 -->
+  <div class="stats-panel">
+    <div class="stats-header"><span id="statsHeaderText">实时统计</span> <button class="stats-toggle" id="btnStatsToggle" title="收起面板">▶</button></div>
+
+    <div class="stats-section">
+      <h3>📊 基础指标</h3>
+      <div class="stat-row"><span>说话时长</span><span class="stat-value" id="sDuration">00:00</span></div>
+      <div class="stat-row"><span>总字数</span><span class="stat-value" id="sTotalChars">0</span></div>
+      <div class="stat-row"><span>语速</span><span class="stat-value" id="sSpeed">0 字/分钟</span></div>
+      <div class="stat-row"><span></span><span style="font-size:11px;color:var(--text-dim)">参考 180-220 字/分钟</span></div>
+    </div>
+
+    <div class="stats-section">
+      <h3>🔍 口头语 & 模糊词</h3>
+      <div class="stat-row"><span>口头语总数</span><span class="stat-value" id="sFillerCount">0</span></div>
+      <div class="stat-row"><span>口头语密度</span><span class="stat-value" id="sFillerDensity">0 /百字</span></div>
+      <div class="stat-row"><span>模糊词总数</span><span class="stat-value" id="sVagueCount">0</span></div>
+      <div class="stat-row"><span>模糊词密度</span><span class="stat-value" id="sVagueDensity">0 /百字</span></div>
+      <div class="stat-row" id="topWordRow" style="margin-top:8px;border-top:1px solid var(--border);padding-top:8px;display:none;">
+        <span>🔝 高频词</span><span class="stat-value" id="sTopWord" style="font-size:13px;"></span></div>
+    </div>
+
+    <div class="stats-section hide-during-rec" id="coachHistorySection">
+      <h3>🤖 智能教练</h3>
+      <div class="coach-history" id="coachHistory">
+        <div class="ch-empty">录音时针对性建议会出现在这里</div>
+      </div>
+    </div>
+  </div>
+</div><!-- /main -->
+
+<!-- 极简沉浸：右下角悬浮统计卡片 -->
+<div class="mini-stats-wrap" id="miniStatsWrap">
+  <div class="mini-stats" id="miniStats">
+    <div class="ms-timer" id="miniTimer"></div>
+    <div class="ms-row"><span class="ms-label">语速</span><span class="ms-value" id="msSpeed">--</span></div>
+    <div class="ms-row"><span class="ms-label">口头语</span><span class="ms-value" id="msFillers">--</span></div>
+    <div class="ms-row"><span class="ms-label">情绪</span><span class="ms-value" id="msEmotion">--</span></div>
+  </div>
+</div>
+
+<!-- 极简沉浸：右上角悬浮球 -->
+<div class="float-ball" id="floatBall">
+  <button class="float-ball-btn" id="floatBallBtn" title="菜单">···</button>
+  <div class="float-ball-menu" id="floatBallMenu">
+    <button class="float-ball-item" onclick="copyFullText()">📋 复制原文</button>
+    <button class="float-ball-item" id="fbHistory">📂 历史报告</button>
+    <button class="float-ball-item" id="fbSettings">⚙ 设置</button>
+    <button class="float-ball-item" id="fbReset">🗑 清空</button>
+  </div>
+</div>
+<!-- 浮动按钮 -->
+<button class="fab-record" id="btnRecord" type="button">▶</button>
+<button class="fab-report" id="btnReport">📋</button>
+<button class="stats-expand-tab" id="btnStatsExpand" title="展开统计">◀</button>
+
+<!-- 扫描线 -->
+<div class="scanlines"></div>
+
+<!-- 设置弹窗 -->
+<div class="settings-overlay" id="settingsOverlay">
+  <div class="settings-box">
+    <h2>⚙ 设置</h2>
+    <div class="settings-row">
+      <label>服务商</label>
+      <select id="setProvider">
+        <option value="deepseek">DeepSeek（推荐）</option>
+        <option value="zhipu">智谱 GLM</option>
+        <option value="qwen">通义千问</option>
+        <option value="doubao">豆包</option>
+        <option value="kimi">Kimi（月之暗面）</option>
+        <option value="siliconflow">硅基流动</option>
+        <option value="baidu">百度文心</option>
+        <option value="bailian">阿里百炼</option>
+        <option value="openai">OpenAI 兼容</option>
+        <option value="ollama">Ollama（本地）</option>
+        <option value="claude">Anthropic Claude</option>
+        <option value="gemini">Google Gemini</option>
+      </select>
+    </div>
+    <div class="settings-row" id="rowDeepSeekKey">
+      <label>DeepSeek Key</label>
+      <input id="setKey_deepseek" type="password" placeholder="sk-...">
+    </div>
+    <div class="settings-row" id="rowZhipuKey" style="display:none;">
+      <label>智谱 GLM Key</label>
+      <input id="setKey_zhipu" type="password" placeholder="xxx.xxxxxxxx">
+    </div>
+    <div class="settings-row" id="rowQwenKey" style="display:none;">
+      <label>通义千问 Key</label>
+      <input id="setKey_qwen" type="password" placeholder="sk-...">
+    </div>
+    <div class="settings-row" id="rowDoubaoKey" style="display:none;">
+      <label>豆包 Key</label>
+      <input id="setKey_doubao" type="password" placeholder="...">
+    </div>
+    <div class="settings-row" id="rowOpenAIKey" style="display:none;">
+      <label>OpenAI Key</label>
+      <input id="setKey_openai" type="password" placeholder="sk-...">
+    </div>
+    <div class="settings-row" id="rowKimiKey" style="display:none;">
+      <label>Kimi Key</label>
+      <input id="setKey_kimi" type="password" placeholder="sk-...">
+    </div>
+    <div class="settings-row" id="rowSiliconKey" style="display:none;">
+      <label>硅基流动 Key</label>
+      <input id="setKey_siliconflow" type="password" placeholder="sk-...">
+    </div>
+    <div class="settings-row" id="rowBaiduKey" style="display:none;">
+      <label>百度文心 Key</label>
+      <input id="setKey_baidu" type="password" placeholder="...">
+    </div>
+    <div class="settings-row" id="rowBailianKey" style="display:none;">
+      <label>阿里百炼 Key</label>
+      <input id="setKey_bailian" type="password" placeholder="sk-...">
+    </div>
+    <div class="settings-row" id="rowClaudeKey" style="display:none;">
+      <label>Claude Key</label>
+      <input id="setKey_claude" type="password" placeholder="sk-ant-...">
+    </div>
+    <div class="settings-row" id="rowGeminiKey" style="display:none;">
+      <label>Gemini Key</label>
+      <input id="setKey_gemini" type="password" placeholder="AIza...">
+    </div>
+    <div class="settings-row">
+      <label>界面主题</label>
+      <select id="setTheme">
+        <option value="night-warm">🌙 暗夜暖</option>
+        <option value="cyberpunk">💜 赛博朋克</option>
+        <option value="ocean">🌊 深海蓝</option>
+        <option value="ink-gold">✨ 墨金</option>
+        <option value="sakura">🌸 樱花粉</option>
+        <option value="apple-warm">☀️ 暖白</option>
+        <option value="minimal">◻ 极简沉浸</option>
+      </select>
+    </div>
+    <div class="settings-row" style="text-align:center;margin-top:4px;">
+      <button class="btn" id="btnToggleAdvanced" style="font-size:12px;padding:6px 14px;color:var(--text-dim);">
+        ▼ 高级选项
+      </button>
+    </div>
+    <div id="advancedSettings" style="display:none;">
+      <div class="settings-row">
+        <label>API 地址</label>
+        <input id="setBaseUrl" placeholder="https://api.deepseek.com/v1/chat/completions">
+      </div>
+      <div class="settings-row">
+        <label>模型名称</label>
+        <input id="setModel" placeholder="deepseek-chat">
+      </div>
+      <div class="settings-row">
+        <label>报告 Prompt</label>
+        <textarea id="setReportPrompt" placeholder="你是专业表达教练，请分析..."></textarea>
+      </div>
+    </div>
+    <div class="settings-actions">
+      <button class="btn" id="btnSettingsCancel">取消</button>
+      <button class="btn-save" id="btnSettingsSave">保存</button>
+    </div>
+  </div>
+</div>
+
+<!-- 历史报告弹窗 -->
+<div class="history-overlay" id="historyOverlay">
+  <div class="history-box">
+    <h2>📋 练习历史</h2>
+    <div class="history-list" id="historyList">
+      <div class="history-empty">还没有练习记录，开始录音吧 🎙</div>
+    </div>
+    <div class="history-actions">
+      <button class="btn-danger-text" id="btnClearHistory">🗑 清空历史</button>
+      <button class="btn" id="btnCloseHistory">关闭</button>
+    </div>
+  </div>
+</div>
+
+<!-- 报告弹窗 -->
+<div class="modal-overlay" id="reportOverlay">
+  <div class="modal">
+    <div class="modal-header">
+      <h2>📊 表达教练 · 质量报告</h2>
+      <div style="display:flex;gap:8px;align-items:center;">
+        <button class="btn btn-copy" id="btnCopyReport">📋 复制 Markdown</button>
+        <button class="modal-close" id="btnCloseReport">&times;</button>
+      </div>
+    </div>
+    <div class="modal-body" id="reportContent"></div>
+  </div>
+</div>
+
+<script>
+// ============ 词典 ============
+const FILLER_DICT = {
+  '语气':   ['嗯', '啊', '哦', '额', '呃', '唉', '诶', '咦', '哟', '嘛', '呢', '吧', '哈'],
+  '连接':   ['然后', '就是说', '那么', '其实', '所以', '但是', '而且', '因为', '如果', '虽然'],
+  '口头禅': ['对吧', '这样子', '怎么说呢', '基本上', '的话', '反正', '你懂吗', '你知道吗', '说白了', '讲真的', '说实话', '我个人觉得'],
+  '模糊词': ['这个', '那个', '那种', '这方面', '那一块', '挺好的', '还不错', '还行', '差不多', '大概', '好像', '可能', '很多人', '大家都', '一般来说', '通常']
+};
+
+// 情绪词库（基于情感词汇本体）
+const EMOTION_DICT = {
+  '积极': ['美好', '完美', '无敌', '极好', '最好', '绝佳', '奇迹', '天才', '精英', '经典', '杰作',
+          '欣慰', '自豪', '骄傲', '满意', '兴奋', '开心', '激动', '期待', '感动', '惊喜',
+          '欣赏', '赞赏', '敬佩', '热爱', '喜欢', '向往', '憧憬', '振奋', '鼓舞', '安心',
+          '自信', '坚定', '勇敢', '乐观', '果断', '从容', '坦然', '豁达', '幸运', '精彩'],
+  '消极': ['糟糕', '失败', '可惜', '遗憾', '失望', '担忧', '焦虑', '紧张', '害怕', '恐惧',
+          '烦躁', '愤怒', '生气', '厌恶', '反感', '无奈', '尴尬', '羞愧', '委屈', '难过',
+          '沮丧', '悲观', '绝望', '迷茫', '困惑', '纠结', '怀疑', '犹豫', '后悔', '自责',
+          '痛苦', '受伤', '疲惫', '厌倦', '孤独', '无助', '不满', '抱怨', '怨气', '愤怒']
+};
+
+// Build lookup: word → category
+const fillerLookup = {};
+for (const [cat, words] of Object.entries(FILLER_DICT)) {
+  for (const w of words) fillerLookup[w] = cat;
+}
+const fillerKeys = Object.keys(fillerLookup).sort((a, b) => b.length - a.length);
+
+const emotionLookup = {};
+for (const [cat, words] of Object.entries(EMOTION_DICT)) {
+  for (const w of words) emotionLookup[w] = cat;
+}
+const emotionKeys = Object.keys(emotionLookup).sort((a, b) => b.length - a.length);
+
+// 笼统词 → 精准替换映射（基于大连理工情感词汇本体库 + 口语场景校准）
+const VAGUE_TO_PRECISE = {
+  '开心': ['欣喜', '雀跃', '兴奋', '欣慰', '畅快', '满足'],
+  '难过': ['心酸', '失落', '委屈', '心疼', '沮丧', '低落'],
+  '害怕': ['恐惧', '焦虑', '不安', '慌张', '胆怯', '忐忑'],
+  '生气': ['愤怒', '恼火', '窝火', '气愤', '不满', '暴躁'],
+  '不舒服': ['压抑', '烦躁', '憋屈', '煎熬', '疲惫'],
+  '很好': ['出色', '精彩', '优秀', '惊艳', '完美', '理想'],
+  '很多': ['大量', '海量', '充裕', '丰富', '密集', '可观'],
+  '很快': ['迅速', '飞速', '立刻', '瞬间', '即刻', '火速'],
+  '很大': ['巨大', '庞大', '显著', '惊人', '可观', '壮观'],
+  '很小': ['微小', '细微', '轻微', '渺小', '微不足道'],
+  '好看': ['精致', '优雅', '绚丽', '惊艳', '别致', '夺目'],
+  '不好': ['糟糕', '恶劣', '拙劣', '不堪', '惨淡', '低劣'],
+  '喜欢': ['热爱', '痴迷', '着迷', '钟爱', '倾心', '沉醉'],
+  '讨厌': ['厌恶', '反感', '排斥', '憎恨', '鄙视', '嫌弃'],
+  '觉得': ['认为', '判断', '确信', '推断', '意识到', '发现'],
+  '想': ['渴望', '期待', '向往', '盼望', '打算'],
+  '做': ['执行', '落实', '推进', '完成', '实施', '操作'],
+  '看': ['审视', '观察', '注视', '打量', '端详', '凝视'],
+  '说': ['表达', '阐述', '强调', '指出', '坦言', '声明'],
+  '重要': ['关键', '核心', '致命', '决定性', '不可或缺'],
+  '东西': ['物件', '成果', '作品', '产出', '素材'],
+  '问题': ['症结', '隐患', '漏洞', '困境', '瓶颈', '矛盾'],
+  '累': ['精疲力竭', '浑身没劲', '被掏空了', '快散架了', '疲惫不堪'],
+  '忙': ['连轴转', '脚不沾地', '马不停蹄', '喘不过气', '日程被塞满'],
+  '难': ['棘手', '头疼', '硬骨头', '死局', '进退两难', '卡住了'],
+  '容易': ['轻而易举', '手到擒来', '一气呵成', '信手拈来', '没有门槛'],
+  '有意思': ['引人入胜', '耐人寻味', '妙趣横生', '发人深省', '别有洞天'],
+  '厉害': ['硬核', '能打', '碾压级', '降维打击', '炸裂', '恐怖'],
+  '简单': ['基础操作', '入门级', '一目了然', '清晰明了', '直截了当'],
+  '复杂': ['盘根错节', '千头万绪', '环环相扣', '一团乱麻', '水很深'],
+  '尴尬': ['社死', '无地自容', '脚趾抠地', '浑身不自在', '面红耳赤'],
+  '失望': ['心凉了', '寒心', '幻灭', '落空', '白期待了'],
+  '焦虑': ['坐立不安', '忐忑', '提心吊胆', '如坐针毡', '心里没底'],
+  '激动': ['沸腾', '按捺不住', '热血上涌', '心跳加速', '亢奋'],
+  '感动': ['触动', '动容', '心头一热', '鼻酸', '暖到了'],
+};
+
+// Build vague word lookup: word → alternatives
+const vagueLookup = {};
+for (const [word, alts] of Object.entries(VAGUE_TO_PRECISE)) {
+  vagueLookup[word] = alts;
+}
+const vagueKeys = Object.keys(vagueLookup).sort((a, b) => b.length - a.length);
+
+// ============ State ============
+const SAMPLE_TEXT = '今天我想跟大家聊聊，关于学习的一个误区。很多人觉得学习就是记住更多东西，但其实不是这样——学习的关键不在于你存了多少，而在于你能用多少。就像一个工具箱，工具再多，不会用也等于零。';
+let isRecording = false;
+let recognition = null;
+let fullText = '';
+let interimText = '';
+let lineBreakPositions = [];   // 换行位置（字符索引），渲染时插 <br>
+let startTime = null;
+let timerInterval = null;
+let lastDurationSec = 0;     // 停止时保存的实际时长，报告用
+let silenceTimer = null;     // 10秒静默自动停止计时器
+let lastTextLength = 0;      // 上次文本长度，用于检测新内容
+let pauseTimer = null;       // 停顿换行计时器（2秒无新文本自动换行）
+let fillerStats = { '语气': 0, '连接': 0, '口头禅': 0, '模糊词': 0, detail: {} };
+let emotionStats = { '积极': 0, '消极': 0, detail: {} };
+let vagueStats = { count: 0, detail: {} };
+
+function updateFromMatchResult(result) {
+  fillerStats = result.filler;
+  emotionStats = result.emotion;
+  vagueStats = result.vague || { count: 0, detail: {} };
+}
+
+// ============ DOM ============
+const transcriptBody = document.getElementById('transcriptBody');
+const btnRecord = document.getElementById('btnRecord');
+const btnReset = document.getElementById('btnReset');
+const statusDot = document.getElementById('statusDot');
+const statusText = document.getElementById('statusText');
+const disconnectBanner = document.getElementById('disconnectBanner');
+const coachBarText = document.getElementById('coachBarText');
+const coachBubble = document.querySelector('.coach-bubble');
+const headerTimer = document.getElementById('headerTimer');
+let coachBarTimeout = null;
+const statsPanel = document.querySelector('.stats-panel');
+const statsHeader = document.querySelector('.stats-header');
+const statsHeaderText = document.getElementById('statsHeaderText');
+
+let smartCoachInterval = null;
+let llmReport = '';  // LLM 生成的报告内容
+let goodSentenceStart = 0;  // 好句子的起始位置
+
+function updateCoachBar(text, type) {
+  if (!coachBarText || !coachBubble) return;
+  const avatarWrap = document.querySelector('.coach-avatar-wrap');
+  clearTimeout(coachBarTimeout);
+  if (!text) {
+    // Idle: hide bubble, show robot only
+    coachBubble.classList.add('idle');
+    coachBarText.textContent = '';
+    return;
+  }
+  // Bounce the avatar
+  if (avatarWrap) {
+    avatarWrap.classList.remove('bounce');
+    void avatarWrap.offsetWidth; // force reflow
+    avatarWrap.classList.add('bounce');
+  }
+  // Show text
+  coachBubble.classList.remove('idle');
+  coachBarText.classList.add('switching');
+  setTimeout(() => {
+    coachBarText.textContent = text;
+    coachBarText.className = 'coach-text';
+    if (type) coachBarText.classList.add(type);
+    coachBarText.classList.remove('switching');
+  }, 200);
+}
+
+function showCoachTip(tip, isGood) {
+  if (!tip) return;
+  // Update coach bar
+  updateCoachBar(tip, isGood ? 'good' : 'tip');
+  // Revert after 5 seconds
+  coachBarTimeout = setTimeout(() => {
+    if (isRecording) updateCoachBar('继续，我听着呢 👂');
+  }, 5000);
+
+  // Append to coach history
+  const ch = document.getElementById('coachHistory');
+  if (!ch) return;
+  // Remove empty placeholder
+  const empty = ch.querySelector('.ch-empty');
+  if (empty) empty.remove();
+  // Get timestamp
+  const durSec = startTime ? Math.floor((Date.now() - startTime) / 1000) : 0;
+  const ts = `${Math.floor(durSec/60).toString().padStart(2,'0')}:${(durSec%60).toString().padStart(2,'0')}`;
+  // Determine icon
+  let icon = '💡';
+  if (tip.startsWith('✓') || tip.startsWith('⭐')) icon = '⭐';
+  else if (tip.startsWith('⚡') || tip.includes('出现') || tip.includes('次')) icon = '⚡';
+  // Prepend item
+  const item = document.createElement('div');
+  item.className = 'ch-item';
+  item.innerHTML = `<span class="ch-icon">${icon}</span><span class="ch-text">${escapeHtml(tip)}</span><span class="ch-time">${ts}</span>`;
+  ch.insertBefore(item, ch.firstChild);
+  // Trim to 20
+  while (ch.children.length > 20) ch.lastElementChild.remove();
+}
+
+// 检查最近文本中的笼统词，在教练条显示替换建议
+function checkVagueWords(text) {
+  if (!text || text.length < 10) return null;
+  // 只看最近一段（取最后100字）
+  const recent = text.slice(-100);
+  for (const key of vagueKeys) {
+    if (recent.includes(key)) {
+      const alts = vagueLookup[key];
+      return { word: key, alternatives: alts.slice(0, 3) };
+    }
+  }
+  return null;
+}
+
+// 实时笼统词检测（每次 renderTranscript 时调用）
+let lastVagueAlert = '';
+let vagueCoachTimeout = null;
+function updateVagueCoachBar() {
+  if (!isRecording) return;
+  const found = checkVagueWords(fullText);
+  if (found && found.word !== lastVagueAlert) {
+    lastVagueAlert = found.word;
+    const sug = found.alternatives.join(' / ');
+    clearTimeout(vagueCoachTimeout);
+    updateCoachBar(`💡 「${found.word}」→ ${sug}`, 'vague');
+    vagueCoachTimeout = setTimeout(() => {
+      if (isRecording) updateCoachBar('继续，我听着呢 👂');
+    }, 6000);
+  }
+}
+
+// 智能教练：基于前端实时数据生成有针对性的建议（不消耗 LLM tokens）
+let lastSmartTip = '';
+function runSmartCoach() {
+  if (!isRecording || fullText.length < 20) return;
+
+  const charCount = fullText.length;
+  const durationSec = startTime ? (Date.now() - startTime) / 1000 : 1;
+  const speed = Math.round(charCount / Math.max(durationSec / 60, 0.1));
+  const totalFillers = fillerStats['语气'] + fillerStats['连接'] + fillerStats['口头禅'];
+  const vagueWordCount = vagueStats ? vagueStats.count : 0;
+  const hedgeCount = fillerStats['模糊词'] || 0;
+  const totalEmo = emotionStats['积极'] + emotionStats['消极'];
+
+  let tip = null;
+
+  // 1. 口头语高频（找 top1 口头语）
+  const sortedFillers = Object.entries(fillerStats.detail)
+    .filter(([w]) => fillerLookup[w] && fillerLookup[w] !== '模糊词')
+    .sort((a, b) => b[1] - a[1]);
+  if (sortedFillers.length > 0 && sortedFillers[0][1] >= 5) {
+    const [topWord, count] = sortedFillers[0];
+    tip = `你说了 ${count} 次「${topWord}」，试试把一半换成停顿`;
+  }
+  // 2. 语速异常
+  else if (speed > 260) {
+    tip = `语速 ${speed} 偏快，降到 200 左右听众更容易跟上`;
+  } else if (speed < 140 && durationSec > 30) {
+    tip = `语速 ${speed} 偏慢，稍微加快会更流畅`;
+  }
+  // 3. 笼统词频繁
+  else if (vagueWordCount >= 3) {
+    const topVague = Object.entries(vagueStats.detail)
+      .sort((a, b) => b[1] - a[1])[0];
+    if (topVague && vagueLookup[topVague[0]]) {
+      const alts = vagueLookup[topVague[0]].slice(0, 2);
+      tip = `「${topVague[0]}」出现了 ${topVague[1]} 次，换成「${alts.join('」或「')}」更精准`;
+    }
+  }
+  // 4. 模糊词过多
+  else if (hedgeCount >= 5) {
+    tip = `模糊词 ${hedgeCount} 个，「好像、大概、差不多」把表达变弱了`;
+  }
+  // 5. 情绪单一
+  else if (totalEmo >= 10 && charCount > 100) {
+    const posPct = Math.round(emotionStats['积极'] / totalEmo * 100);
+    if (posPct >= 80) {
+      tip = '内容很积极，加点客观分析会更全面';
+    } else if (posPct <= 20) {
+      tip = '内容偏负面，试试加入积极视角或解决方案';
+    }
+  }
+
+  if (tip && tip !== lastSmartTip) {
+    lastSmartTip = tip;
+    showCoachTip(tip, false);
+  }
+}
+
+// ============ Detection ============
+const allWordKeys = [...new Set([...fillerKeys, ...emotionKeys, ...vagueKeys])].sort((a, b) => b.length - a.length);
+
+function detectWords(text) {
+  const found = [];
+  let remaining = text, offset = 0;
+  while (remaining.length > 0) {
+    let matched = null;
+    for (const key of allWordKeys) {
+      if (remaining.startsWith(key)) {
+        matched = key; break;
+      }
+    }
+    if (matched) {
+      const cat = fillerLookup[matched] || emotionLookup[matched] || 'vague';
+      const isFiller = !!fillerLookup[matched];
+      const isEmotion = !!emotionLookup[matched];
+      const isVague = !!vagueLookup[matched];
+      const type = isFiller ? 'filler' : (isEmotion ? 'emotion' : 'vague');
+      found.push({ word: matched, category: cat, type, pos: offset });
+      offset += matched.length;
+      remaining = remaining.slice(matched.length);
+    } else {
+      offset += 1;
+      remaining = remaining.slice(1);
+    }
+  }
+  return found;
+}
+
+function highlightText(text, matches, _offset) {
+  if (matches.length === 0) return escapeHtml(text);
+  let result = '', lastIdx = 0;
+  for (const m of matches) {
+    result += escapeHtml(text.slice(lastIdx, m.pos));
+    const cls = m.type === 'emotion' ? `em-${m.category}` : (m.type === 'vague' ? 'fw-vague' : `fw-${m.category}`);
+    const title = m.type === 'vague' && vagueLookup[m.word]
+      ? ` title="试试：${vagueLookup[m.word].slice(0,3).join('、')}"`
+      : '';
+    result += `<span class="${cls}"${title}>${escapeHtml(m.word)}</span>`;
+    lastIdx = m.pos + m.word.length;
+  }
+  result += escapeHtml(text.slice(lastIdx));
+  return result;
+}
+
+function escapeHtml(str) {
+  const div = document.createElement('div');
+  div.textContent = str;
+  return div.innerHTML;
+}
+
+// 标点回来后按句末标点美化分行，同时去重多余空行
+function beautifyLineBreaks(text) {
+  if (!text) return text;
+  return text.replace(/([。！？])\s*/g, '$1\n')
+             .replace(/([，；])\s*/g, '$1 ')
+             .replace(/\n{2,}/g, '\n')
+             .trim();
+}
+
+// 去掉文本中的换行（发给后端之前用）
+function stripLineBreaks(text) {
+  return text.replace(/\n/g, '');
+}
+
+// ============ Stats ============
+function countWordsInText(text) {
+  const fstats = { '语气': 0, '连接': 0, '口头禅': 0, '模糊词': 0, detail: {} };
+  const estats = { '积极': 0, '消极': 0, detail: {} };
+  const vstats = { count: 0, detail: {} };  // 笼统词统计
+  const matches = detectWords(text);
+  for (const m of matches) {
+    if (m.type === 'filler') {
+      fstats[m.category] = (fstats[m.category] || 0) + 1;
+      fstats.detail[m.word] = (fstats.detail[m.word] || 0) + 1;
+    } else if (m.type === 'vague') {
+      vstats.count++;
+      vstats.detail[m.word] = (vstats.detail[m.word] || 0) + 1;
+    } else {
+      estats[m.category] = (estats[m.category] || 0) + 1;
+      estats.detail[m.word] = (estats.detail[m.word] || 0) + 1;
+    }
+  }
+  return { filler: fstats, emotion: estats, vague: vstats };
+}
+
+function mergeStats(a, b) {
+  const mf = {
+    '语气': a.filler['语气'] + b.filler['语气'],
+    '连接': a.filler['连接'] + b.filler['连接'],
+    '口头禅': a.filler['口头禅'] + b.filler['口头禅'],
+    '模糊词': a.filler['模糊词'] + b.filler['模糊词'],
+    detail: {...a.filler.detail}
+  };
+  for (const [w, c] of Object.entries(b.filler.detail)) mf.detail[w] = (mf.detail[w] || 0) + c;
+  const me = {
+    '积极': a.emotion['积极'] + b.emotion['积极'],
+    '消极': a.emotion['消极'] + b.emotion['消极'],
+    detail: {...a.emotion.detail}
+  };
+  for (const [w, c] of Object.entries(b.emotion.detail)) me.detail[w] = (me.detail[w] || 0) + c;
+  const mv = {
+    count: (a.vague?.count || 0) + (b.vague?.count || 0),
+    detail: {...(a.vague?.detail || {})}
+  };
+  if (b.vague) for (const [w, c] of Object.entries(b.vague.detail)) mv.detail[w] = (mv.detail[w] || 0) + c;
+  return { filler: mf, emotion: me, vague: mv };
+}
+
+// ============ Render ============
+function renderTranscript() {
+  const allText = fullText + interimText;
+
+  if (allText.length === 0) {
+    // Check if user has history (returning user vs new user)
+    const hasHistory = loadHistory().length > 0 || localStorage.getItem('koubo_trainer_onboarded');
+    if (!hasHistory) {
+      transcriptBody.innerHTML = `<div class="welcome-card">
+        <h2>👋 欢迎使用表达教练</h2>
+        <div class="wc-sub">实时分析你的口语表达，帮你发现隐藏的口语习惯</div>
+        <div class="wc-features">
+          <div class="wc-feat"><span>🔴</span> 口头语检测</div>
+          <div class="wc-feat"><span>🟡</span> 模糊词发现</div>
+          <div class="wc-feat"><span>🟢</span> 好句标记</div>
+        </div>
+        <div class="wc-sample-label">📖 试试读一段（1-2分钟即可）</div>
+        <div class="wc-sample">${escapeHtml(SAMPLE_TEXT)}</div>
+        <div class="wc-actions">
+          <button class="btn btn-sample-copy" onclick="copySampleText()">📋 复制这段话</button>
+          <button class="btn btn-rec-big" onclick="document.getElementById('btnRecord').click()" style="background:var(--danger);color:#fff;border:none;">🎙 开始录音</button>
+        </div>
+        <div class="wc-hint">⚡ 提示：说1-2分钟即可，不用太长。录音结束后生成详细报告。</div>
+      </div>`;
+      goodSentenceStart = 0;
+    } else {
+      transcriptBody.innerHTML = '<div class="empty">开始说话，字幕会实时显示在这里…</div>';
+      goodSentenceStart = 0;
+    }
+  } else {
+    // 在换行位置插入 <br>
+    const sortedBreaks = [...lineBreakPositions].sort((a, b) => a - b).filter(p => p <= allText.length);
+    let html = '';
+    let last = 0;
+    for (const bp of sortedBreaks) {
+      const seg = allText.slice(last, bp);
+      if (seg.length > 0) {
+        const matches = detectWords(seg);
+        html += highlightText(seg, matches, last);
+      }
+      html += '<br>';
+      last = bp;
+    }
+    const tail = allText.slice(last);
+    if (tail.length > 0) {
+      const matches = detectWords(tail);
+      html += highlightText(tail, matches, last);
+    }
+
+    // Good sentence wrapping (apply to the last segment)
+    if (goodSentenceStart > 0 && goodSentenceStart < allText.length && !html.includes('good-sentence')) {
+      const lastBr = html.lastIndexOf('<br>');
+      const beforeGs = lastBr >= 0 ? html.slice(0, lastBr + 4) : '';
+      const afterGs = lastBr >= 0 ? html.slice(lastBr + 4) : html;
+      html = beforeGs + '<span class="good-sentence">' + afterGs + '</span>';
+    }
+
+    if (isRecording) {
+      // 录音中：根据 lineBreakPositions 在文本中插入 \n，配合 white-space: pre-line 渲染换行
+      let displayText = allText;
+      if (lineBreakPositions.length > 0) {
+        const sortedBreaks = [...lineBreakPositions].sort((a, b) => a - b).filter(p => p <= allText.length);
+        let parts = [];
+        let last = 0;
+        for (const bp of sortedBreaks) {
+          parts.push(allText.slice(last, bp));
+          last = bp;
+        }
+        parts.push(allText.slice(last));
+        displayText = parts.join('\n');
+      }
+      transcriptBody.innerHTML = '';
+      transcriptBody.appendChild(document.createTextNode(displayText));
+      const cursor = document.createElement('span');
+      cursor.className = 'live-cursor';
+      transcriptBody.appendChild(cursor);
+    } else {
+      // 停止后：innerHTML 高亮 + lineBreakPositions 分段 <br>
+      transcriptBody.innerHTML = html + '<span class="live-cursor"></span>';
+    }
+  }
+  transcriptBody.scrollTop = transcriptBody.scrollHeight;
+  updateStats();
+  updateVagueCoachBar();  // 实时检测笼统词
+}
+
+function updateStats() {
+  const durationSec = startTime ? Math.floor((Date.now() - startTime) / 1000) : 0;
+  document.getElementById('sDuration').textContent =
+    `${Math.floor(durationSec/60).toString().padStart(2,'0')}:${(durationSec%60).toString().padStart(2,'0')}`;
+
+  const charCount = fullText.length;
+  document.getElementById('sTotalChars').textContent = charCount;
+
+  const minutes = durationSec / 60;
+  document.getElementById('sSpeed').textContent =
+    `${minutes > 0 ? Math.round(charCount / minutes) : 0} 字/分钟`;
+
+  // Filler
+  const totalFillers = fillerStats['语气'] + fillerStats['连接'] + fillerStats['口头禅'];
+  document.getElementById('sFillerCount').textContent = totalFillers;
+  document.getElementById('sFillerCount').className =
+    totalFillers > 20 ? 'stat-value bad' : totalFillers > 10 ? 'stat-value warn' : 'stat-value good';
+
+  const fillerDensity = charCount > 0 ? (totalFillers / (charCount / 100)).toFixed(1) : '0.0';
+  document.getElementById('sFillerDensity').textContent = `${fillerDensity} /百字`;
+  document.getElementById('sFillerDensity').className =
+    parseFloat(fillerDensity) > 5 ? 'stat-value bad' : parseFloat(fillerDensity) > 3 ? 'stat-value warn' : 'stat-value good';
+
+  // Vague
+  const vagueCount = fillerStats['模糊词'];
+  document.getElementById('sVagueCount').textContent = vagueCount;
+  document.getElementById('sVagueCount').className =
+    vagueCount > 15 ? 'stat-value bad' : vagueCount > 8 ? 'stat-value warn' : 'stat-value good';
+
+  const vagueDensity = charCount > 0 ? (vagueCount / (charCount / 100)).toFixed(1) : '0.0';
+  document.getElementById('sVagueDensity').textContent = `${vagueDensity} /百字`;
+
+  // 高频词摘要（取代原来的分类条+Top5+情绪三个模块）
+  const sorted = Object.entries(fillerStats.detail).sort((a, b) => b[1] - a[1]);
+  const topFillers = sorted.filter(([w]) => fillerLookup[w] && fillerLookup[w] !== '模糊词').slice(0, 3);
+  const topRow = document.getElementById('topWordRow');
+  const topWord = document.getElementById('sTopWord');
+  if (topFillers.length > 0) {
+    topRow.style.display = 'flex';
+    topWord.textContent = topFillers.map(([w, c]) => `${w} ×${c}`).join('  ');
+  } else {
+    topRow.style.display = 'none';
+  }
+
+  // 标签页标题和标题栏显示录音时长
+  if (isRecording && startTime) {
+    const dur = Math.floor((Date.now() - startTime) / 1000);
+    const ts = `${String(Math.floor(dur/60)).padStart(2,'0')}:${String(dur%60).padStart(2,'0')}`;
+    document.title = `🎙 ${ts} 表达教练`;
+    headerTimer.textContent = ts;
+    headerTimer.classList.add('visible');
+  }
+  // Mini stats card (minimal immersive mode)
+  updateMiniStats(charCount, durationSec, totalFillers, vagueCount);
+}
+
+// ============ Mini Stats Card ============
+function updateMiniStats(charCount, durationSec, totalFillers, vagueCount) {
+  const msSpeed  = document.getElementById('msSpeed');
+  const msFillers= document.getElementById('msFillers');
+  const msEmotion= document.getElementById('msEmotion');
+  const msTimer  = document.getElementById('miniTimer');
+  if (!msSpeed) return;
+
+  const minutes = durationSec / 60;
+  const speed   = minutes > 0 ? Math.round(charCount / minutes) : 0;
+  msSpeed.textContent = speed > 0 ? `${speed} 字/分钟` : '--';
+  msSpeed.className = 'ms-value';
+  if (speed > 0 && speed < 140) msSpeed.classList.add('warn');
+  else if (speed > 260) msSpeed.classList.add('bad');
+  else if (speed > 0) msSpeed.classList.add('good');
+
+  msFillers.textContent = totalFillers > 0 ? `${totalFillers} 次` : '--';
+  msFillers.className = 'ms-value';
+  if (totalFillers > 15) msFillers.classList.add('bad');
+  else if (totalFillers > 8) msFillers.classList.add('warn');
+  else if (totalFillers > 0) msFillers.classList.add('good');
+
+  const totalEmo = emotionStats['积极'] + emotionStats['消极'];
+  if (totalEmo > 0) {
+    const posPct = Math.round(emotionStats['积极'] / totalEmo * 100);
+    msEmotion.textContent = posPct >= 60 ? '😊 积极' : posPct >= 40 ? '😐 中性' : '😟 消极';
+    msEmotion.className = 'ms-value ' + (posPct >= 60 ? 'good' : posPct >= 40 ? 'warn' : 'bad');
+  } else {
+    msEmotion.textContent = '--';
+    msEmotion.className = 'ms-value';
+  }
+
+  // Timer above card
+  if (isRecording && durationSec > 0) {
+    const ts = `${String(Math.floor(durationSec/60)).padStart(2,'0')}:${String(durationSec%60).padStart(2,'0')}`;
+    msTimer.textContent = ts;
+    msTimer.classList.add('on');
+  } else {
+    msTimer.classList.remove('on');
+  }
+}
+
+// ============ Timer ============
+function startTimer() { startTime = Date.now(); timerInterval = setInterval(updateStats, 500); }
+function stopTimer() {
+  if (timerInterval) { clearInterval(timerInterval); timerInterval = null; }
+  if (startTime) { lastDurationSec = Math.floor((Date.now() - startTime) / 1000); }
+  startTime = null;
+  document.title = '表达教练';
+  headerTimer.classList.remove('visible');
+  // Clear mini timer
+  const msTimer = document.getElementById('miniTimer');
+  if (msTimer) msTimer.classList.remove('on');
+}
+
+function resetSilenceTimer() {
+  if (silenceTimer) clearTimeout(silenceTimer);
+  silenceTimer = setTimeout(() => {
+    if (isRecording) stopRecording();
+  }, 10000);
+}
+function clearSilenceTimer() {
+  if (silenceTimer) { clearTimeout(silenceTimer); silenceTimer = null; }
+}
+
+function resetPauseTimer() {
+  if (pauseTimer) clearTimeout(pauseTimer);
+  pauseTimer = setTimeout(() => {
+    if (!isRecording) return;
+    // 停顿 ≥2 秒，记录换行位置
+    if (fullText.length > 0 && !lineBreakPositions.includes(fullText.length)) {
+      lineBreakPositions.push(fullText.length);
+      renderTranscript();
+    }
+  }, 2000);
+}
+function clearPauseTimer() {
+  if (pauseTimer) { clearTimeout(pauseTimer); pauseTimer = null; }
+}
+
+function showDisconnected() {
+  disconnectBanner.classList.add('show');
+  statusDot.className = 'status-dot offline';
+  statusText.textContent = '后端连接断开';
+}
+
+function showError(msg) {
+  const banner = document.createElement('div');
+  banner.className = 'error-banner';
+  banner.innerHTML = msg.replace(/\n/g, '<br>');
+  banner.onclick = () => banner.remove();
+  transcriptBody.prepend(banner);
+  setTimeout(() => { if (banner.parentNode) banner.remove(); }, 8000);
+}
+
+// ============ Paraformer WebSocket ============
+let ws = null;
+let audioCtx = null;
+let scriptNode = null;
+let micStream = null;
+let pcmBuffer = [];
+let sendInterval = null;
+let emotionText = '';
+let punctuatedText = '';  // 加标点后的文本，用于报告
+let llmCorrectedText = ''; // LLM 直接纠错结果
+
+function connectWS() {
+  return new Promise((resolve, reject) => {
+    ws = new WebSocket('ws://localhost:8766');
+    ws.binaryType = 'arraybuffer';
+    ws.onopen = () => {
+      console.log('🔗 Paraformer connected');
+      document.getElementById('disconnectBanner').classList.remove('show');
+      statusDot.className = 'status-dot';
+      statusText.textContent = '已连接';
+      resolve();
+    };
+    ws.onerror = () => {
+      showDisconnected();
+      reject(new Error('WebSocket connection failed'));
+    };
+    ws.onclose = () => {
+      console.log('🔌 Paraformer disconnected');
+      showDisconnected();
+      if (isRecording) stopRecording();  // 断连时自动停止录音
+    };
+    ws.onmessage = (event) => {
+      const data = JSON.parse(event.data);
+      if (data.action === 'punctuate' && data.text) {
+        const beautified = beautifyLineBreaks(data.text);
+        // 从 beautified 文本中提取换行位置，文本本身去掉 \n
+        lineBreakPositions = [];
+        let cleanText = '';
+        let pos = 0;
+        for (let i = 0; i < beautified.length; i++) {
+          if (beautified[i] === '\n') {
+            lineBreakPositions.push(pos);
+          } else {
+            cleanText += beautified[i];
+            pos++;
+          }
+        }
+        punctuatedText = cleanText;
+        fullText = cleanText;
+        updateFromMatchResult(countWordsInText(fullText));
+        renderTranscript();
+        return;
+      }
+      if (data.action === 'coach') {
+        if (data.tip && isRecording) {
+          const isGood = data.tip.startsWith('✓') || data.tip.startsWith('⭐');
+          showCoachTip(data.tip, isGood);
+          if (isGood) goodSentenceStart = fullText.length;
+        }
+        return;
+      }
+      if (data.action === 'report') {
+        llmReport = data.report || '';
+        if (typeof _reportResolve === 'function') {
+          _reportResolve();
+          _reportResolve = null;
+        }
+        return;
+      }
+      // 停顿换行：收到 line_break 信号（后端端点检测，作为辅助）
+      if (data.line_break && isRecording) {
+        if (data.full_text) {
+          if (data.full_text.length !== lastTextLength) {
+            lastTextLength = data.full_text.length;
+            resetSilenceTimer();
+            resetPauseTimer();
+          }
+          fullText = data.full_text; interimText = '';
+        }
+        updateFromMatchResult(countWordsInText(fullText));
+        renderTranscript();
+        return;
+      }
+      if (data.action === 'correct' && data.text) {
+        llmCorrectedText = data.text;
+        return;
+      }
+      if (data.full_text) {
+        if (data.full_text.length !== lastTextLength) {
+          lastTextLength = data.full_text.length;
+          resetSilenceTimer();
+          resetPauseTimer();
+        }
+        fullText = data.full_text;
+        updateFromMatchResult(countWordsInText(fullText));
+        interimText = '';
+        renderTranscript();
+      }
+      // flush 完成后触发标点请求
+      if (data.final && pendingPunctuate) {
+        requestPunctuate();
+      }
+    };
+    ws.onclose = () => { console.log('🔌 Paraformer disconnected'); };
+  });
+}
+
+async function startMicCapture() {
+  try {
+    micStream = await navigator.mediaDevices.getUserMedia({
+      audio: { sampleRate: 16000, channelCount: 1, echoCancellation: true }
+    });
+  } catch (e) {
+    if (e.name === 'NotAllowedError') {
+      throw new Error('MIC_PERMISSION_DENIED');
+    } else if (e.name === 'NotFoundError') {
+      throw new Error('MIC_NOT_FOUND');
+    } else if (e.name === 'NotReadableError') {
+      throw new Error('MIC_IN_USE');
+    }
+    throw new Error('MIC_UNKNOWN');
+  }
+  audioCtx = new (window.AudioContext || window.webkitAudioContext)({ sampleRate: 16000 });
+  const source = audioCtx.createMediaStreamSource(micStream);
+  scriptNode = audioCtx.createScriptProcessor(4096, 1, 1);
+
+  scriptNode.onaudioprocess = (event) => {
+    if (!isRecording) return;
+    const input = event.inputBuffer.getChannelData(0);
+    const pcm = new Int16Array(input.length);
+    for (let i = 0; i < input.length; i++) {
+      pcm[i] = Math.max(-32768, Math.min(32767, Math.round(input[i] * 32767)));
+    }
+    pcmBuffer.push(...pcm);
+  };
+
+  source.connect(scriptNode);
+  scriptNode.connect(audioCtx.destination);
+
+  // Send audio chunks every 500ms for streaming
+  sendInterval = setInterval(() => {
+    if (pcmBuffer.length === 0 || !ws || ws.readyState !== WebSocket.OPEN) return;
+    const chunk = new Int16Array(pcmBuffer.splice(0));
+    const b64 = btoa(String.fromCharCode(...new Uint8Array(chunk.buffer)));
+    ws.send(JSON.stringify({ action: 'audio', data: b64 }));
+  }, 500);
+}
+
+function stopMicCapture() {
+  if (sendInterval) { clearInterval(sendInterval); sendInterval = null; }
+  if (scriptNode) { 
+    scriptNode.onaudioprocess = null;
+    try { scriptNode.disconnect(); } catch(e) {}
+    scriptNode = null; 
+  }
+  if (audioCtx) { 
+    try { audioCtx.close().catch(() => {}); } catch(e) {}
+    audioCtx = null; 
+  }
+  if (micStream) { 
+    micStream.getTracks().forEach(t => { try { t.stop(); } catch(e) {} }); 
+    micStream = null; 
+  }
+  pcmBuffer = [];
+}
+
+// ============ Controls ============
+let isTransitioning = false;
+let pendingPunctuate = false;  // 等 flush final 后再发标点
+
+async function startRecording() {
+  if (isTransitioning) return;
+  isTransitioning = true;
+  btnRecord.disabled = true;
+  try {
+    statusText.textContent = '连接 Paraformer…';
+    await connectWS();
+    await startMicCapture();
+  } catch(e) {
+    console.error(e);
+    let msg = '';
+    if (e.message === 'MIC_PERMISSION_DENIED') {
+      msg = '🎤 麦克风权限未授权\n\n请点击浏览器地址栏左侧的锁图标，开启麦克风权限后重试。';
+    } else if (e.message === 'MIC_NOT_FOUND') {
+      msg = '🎤 未检测到麦克风\n\n请确认麦克风已连接，然后重试。';
+    } else if (e.message === 'MIC_IN_USE') {
+      msg = '🎤 麦克风被其他应用占用\n\n请关闭其他使用麦克风的程序后重试。';
+    } else if (e.message === 'MIC_UNKNOWN') {
+      msg = '🎤 麦克风访问失败\n\n请检查系统麦克风设置后重试。';
+    } else {
+      msg = '⚠️ 后端连接失败\n\n请确认已启动后端：\npython3 server_paraformer.py';
+    }
+    showError(msg);
+    statusText.textContent = '准备就绪';
+    isTransitioning = false;
+    btnRecord.disabled = false;
+    return;
+  }
+  isRecording = true;
+  pcmBuffer = [];
+  lineBreakPositions = [];  // 清空上次的换行位置
+  lastTextLength = 0;
+  resetSilenceTimer();  // 启动10秒静默自动停止
+  resetPauseTimer();    // 启动2秒停顿换行检测
+  if (!startTime) startTimer();
+  hideReportBtn();
+  // Show teleprompter if welcome card was visible (new user, no history)
+  const tp = document.getElementById('teleprompter');
+  if (loadHistory().length === 0) {
+    document.getElementById('tpText').textContent = SAMPLE_TEXT;
+    tp.style.display = 'block';
+  }
+  // Clear coach history
+  document.getElementById('coachHistory').innerHTML = '<div class="ch-empty">录音时教练提示会出现在这里</div>';
+  lastVagueAlert = '';  // 重置笼统词检测状态
+  lastSmartTip = '';    // 重置智能教练状态
+  // 弱化右侧统计面板
+  statsPanel.classList.add('dimmed');
+  statsHeader.classList.add('breathing');
+  statsHeaderText.textContent = '🎙 正在聆听…';
+  btnRecord.textContent = '■';
+  btnRecord.classList.add('active');
+  statusDot.className = 'status-dot recording';
+  statusText.textContent = 'Paraformer 流式录音中…';
+  updateCoachBar('继续，我听着呢 👂');
+  // 启动智能教练（前端本地检测，不耗 LLM）
+  smartCoachInterval = setInterval(runSmartCoach, 5000);
+  isTransitioning = false;
+  btnRecord.disabled = false;
+}
+
+function stopRecording() {
+  if (!isRecording || isTransitioning) return;
+  isTransitioning = true;
+  btnRecord.disabled = true;
+  isRecording = false;
+  clearSilenceTimer();  // 清除静默计时器
+  clearPauseTimer();    // 清除停顿换行计时器
+  btnRecord.textContent = '▶';
+  btnRecord.classList.remove('active');
+  showReportBtn();  // 立刻显示报告按钮（脉冲动画），后台处理异步进行
+
+  pendingPunctuate = true;  // 标记：等 flush final 后再发标点请求
+  
+  if (pcmBuffer.length > 0 && ws && ws.readyState === WebSocket.OPEN) {
+    try {
+      const chunk = new Int16Array(pcmBuffer.splice(0));
+      const b64 = btoa(String.fromCharCode(...new Uint8Array(chunk.buffer)));
+      ws.send(JSON.stringify({ action: 'flush', data: b64 }));
+    } catch(e) { requestPunctuate(); }
+  } else {
+    // 没有剩余音频，直接发标点
+    requestPunctuate();
+  }
+  stopMicCapture();
+  stopTimer();
+}
+
+function requestPunctuate() {
+  pendingPunctuate = false;
+  if (fullText.length === 0 || !ws || ws.readyState !== WebSocket.OPEN) {
+    finishStopCleanup();
+    return;
+  }
+  statusText.textContent = '正在添加标点…';
+  punctuatedText = '';
+  llmCorrectedText = '';
+  ws.send(JSON.stringify({ action: 'punctuate', text: stripLineBreaks(fullText) }));
+  let resolved = false;
+  const checkDone = () => {
+    if (resolved) return;
+    if (punctuatedText) {
+      statusText.textContent = 'AI 高精度识别中…';
+      ws.send(JSON.stringify({ action: 'correct', text: punctuatedText, config: getLLMConfig() }));
+      
+      const applyResult = (text) => {
+        if (!text || resolved) return;
+        const beautified = beautifyLineBreaks(text);
+        lineBreakPositions = [];
+        let cleanText = '', pos = 0;
+        for (let i = 0; i < beautified.length; i++) {
+          if (beautified[i] === '\n') { lineBreakPositions.push(pos); }
+          else { cleanText += beautified[i]; pos++; }
+        }
+        punctuatedText = cleanText;
+        fullText = cleanText;
+        updateFromMatchResult(countWordsInText(fullText));
+        renderTranscript();
+        resolved = true;
+        finish();
+      };
+      
+      const svInterval = setInterval(() => {
+        if (llmCorrectedText) { clearInterval(svInterval); applyResult(llmCorrectedText); }
+      }, 200);
+      setTimeout(() => { clearInterval(svInterval); if (!resolved) { resolved = true; finish(); } }, 12000);
+    }
+  };
+  const fallback = setTimeout(() => { resolved = true; finish(); }, 8000);
+  const interval = setInterval(checkDone, 100);
+  const finish = () => {
+    clearTimeout(fallback);
+    clearInterval(interval);
+    finishStopCleanup();
+  };
+}
+
+function copyFullText() {
+  const text = punctuatedText || fullText;
+  if (!text.trim()) return;
+  navigator.clipboard.writeText(text).then(() => {
+    const btn = document.getElementById('btnCopyText');
+    btn.textContent = '✅ 已复制';
+    btn.classList.add('copied');
+    setTimeout(() => {
+      btn.textContent = '📋 复制原文';
+      btn.classList.remove('copied');
+    }, 2000);
+  }).catch(() => {
+    // Fallback for older browsers
+    const ta = document.createElement('textarea');
+    ta.value = text;
+    document.body.appendChild(ta);
+    ta.select();
+    document.execCommand('copy');
+    document.body.removeChild(ta);
+  });
+}
+
+function finishStopCleanup() {
+  if (smartCoachInterval) { clearInterval(smartCoachInterval); smartCoachInterval = null; }
+  if (ws) { try { ws.close(); } catch(e) {} ws = null; }
+  statsPanel.classList.remove('dimmed');
+  statsHeader.classList.remove('breathing');
+  statsHeaderText.textContent = '实时统计';
+  document.getElementById('teleprompter').style.display = 'none';
+  statusText.textContent = punctuatedText ? '已停止' : '已停止';
+  btnRecord.textContent = '▶';
+  btnRecord.classList.remove('active');
+  statusDot.className = 'status-dot';
+  updateCoachBar('录完了！看看教练的建议吧 👇');
+  localStorage.setItem('koubo_trainer_onboarded', '1');
+  btnReport.classList.add('ready');
+  renderTranscript();
+  isTransitioning = false;
+  btnRecord.disabled = false;
+}
+
+btnRecord.addEventListener('click', (e) => {
+  e.preventDefault();
+  isRecording ? stopRecording() : startRecording();
+});
+
+// ============ Report ============
+const btnReport = document.getElementById('btnReport');
+const btnCloseReport = document.getElementById('btnCloseReport');
+const reportOverlay = document.getElementById('reportOverlay');
+const reportContent = document.getElementById('reportContent');
+
+function showReportBtn() { if (fullText.length > 0) btnReport.classList.add('visible'); }
+function hideReportBtn() { btnReport.classList.remove('visible'); }
+
+// 替换词典（口播高频词 → 替换建议，融合 expression-trainer 词库）\nconst REPLACEMENT_DICT = {\n  '然后': ['接下来', '紧接着', '同时', '此外', '（停顿）'],\n  '就是说': ['换句话说', '也就是说', '这意味着', '（删除）'],\n  '那么': ['因此', '所以', '由此', '（删除）'],\n  '其实': ['实际上', '本质上', '坦白说', '（删除）'],\n  '所以': ['因此', '于是', '由此可见'],\n  '但是': ['然而', '不过', '另一方面'],\n  '对吧': ['是这样吗？', '你认同吗？', '（删除）'],\n  '这样子': ['如此', '这样', '（删除）'],\n  '反正': ['总之', '无论如何', '说到底'],\n  '基本上': ['大致上', '总体来说', '核心是'],\n  '讲真的': ['说实话', '坦白讲'],\n  '挺好的': ['高效的', '实用的', '可靠的', '值得尝试的'],\n  '还不错': ['达到预期', '有改善', '值得继续'],\n  '差不多': ['大致', '接近', '约'],\n  '大概': ['大约', '估计', '粗略来看'],\n  '好像': ['看起来', '似乎', '数据显示'],\n  '很多人': ['多数初学者', '相当比例的用户', '不少实践者'],\n  '大家都': ['普遍', '多数人', '常见的情况是'],\n  // 新增：情感笼统词替换\n  '开心': ['欣喜', '雀跃', '畅快', '振奋'],\n  '难过': ['心酸', '低落', '沮丧', '失落'],\n  '生气': ['恼火', '愤怒', '气愤', '不满'],\n  '害怕': ['恐惧', '不安', '慌张', '忐忑'],\n  // 新增：口语笼统词替换\n  '很': ['非常', '极其', '格外', '异常'],\n  '非常': ['极其', '格外', '分外', '尤为'],\n  '特别': ['尤其', '格外', '分外', '异常'],\n  '真的': ['确实', '的确', '实在', '着实'],\n};\n\nfunction getReplacement(word) {\n  // Priority: VAGUE_TO_PRECISE > REPLACEMENT_DICT\n  if (vagueLookup[word]) return vagueLookup[word][0];\n  const opts = REPLACEMENT_DICT[word];\n  if (!opts) return null;\n  return opts[0]; // first suggestion\n}
+
+function calcScore(fluencyDensity, vagueDensity, speed) {
+  let score = 70;
+  // Fluency: lower is better (< 2 great, > 8 bad)
+  if (fluencyDensity < 2) score += 15;
+  else if (fluencyDensity < 5) score += 5;
+  else if (fluencyDensity > 8) score -= 20;
+  else if (fluencyDensity > 5) score -= 10;
+  // Vague: lower is better
+  if (vagueDensity < 2) score += 10;
+  else if (vagueDensity > 6) score -= 15;
+  else if (vagueDensity > 4) score -= 8;
+  // Speed: 180-220 optimal
+  if (speed >= 160 && speed <= 240) score += 5;
+  else if (speed < 120 || speed > 300) score -= 10;
+  return Math.max(10, Math.min(98, score));
+}
+
+function showReport() {
+  const reportText = punctuatedText || fullText;
+  const rawText = fullText;  // 不含标点，用于统计
+  const charCount = reportText.length;
+  if (rawText.length < 20) {
+    alert('内容太短，请先录制一段内容');
+    return;
+  }
+
+  const durationSec = lastDurationSec || 1;
+  const minutes = durationSec / 60;
+  const speed = Math.round(charCount / Math.max(minutes, 0.1));
+  const totalFillers = fillerStats['语气'] + fillerStats['连接'] + fillerStats['口头禅'];
+  const vagueCount = fillerStats['模糊词'];
+  const rawLen = rawText.length || 1;
+  const fillerDensity = parseFloat((totalFillers / (rawLen / 100)).toFixed(1));
+  const vagueDensity = parseFloat((vagueCount / (rawLen / 100)).toFixed(1));
+  const totalScore = calcScore(fillerDensity, vagueDensity, speed);
+
+  // Unique words ratio
+  const words = rawText.replace(/[，。！？、；：""''（）\\s]/g, '').split('');
+  const uniqueRatio = (new Set(words).size / Math.max(words.length, 1)).toFixed(2);
+
+  // Sentence length (use reportText which has punctuation)
+  const sentences = reportText.split(/[。！？\\n]/).filter(s => s.trim().length > 0);
+  const avgSentLen = sentences.length > 0 ? Math.round(reportText.length / sentences.length) : 0;
+  const longSentCount = sentences.filter(s => s.length > 40).length;
+  const longSentPct = sentences.length > 0 ? Math.round(longSentCount / sentences.length * 100) : 0;
+
+  // Fluency score
+  const fluencyScore = fillerDensity < 3 ? 85 : fillerDensity < 5 ? 70 : fillerDensity < 8 ? 50 : 30;
+  const rhythmScore = speed >= 160 && speed <= 240 ? 80 : speed >= 120 && speed <= 300 ? 60 : 35;
+  const expressScore = uniqueRatio > 0.4 ? 75 : uniqueRatio > 0.3 ? 55 : 35;
+
+  // Top words
+  const sorted = Object.entries(fillerStats.detail).sort((a, b) => b[1] - a[1]);
+  const topFillers = sorted.filter(([w]) => fillerLookup[w] && fillerLookup[w] !== '模糊词').slice(0, 5);
+  const topVague = sorted.filter(([w]) => fillerLookup[w] === '模糊词').slice(0, 5);
+
+  // Key findings
+  const findings = [];
+  if (fillerDensity > 5) findings.push(`口头语密度偏高（${fillerDensity}/百字），影响流畅度`);
+  if (vagueDensity > 4) findings.push(`模糊词过多（${vagueDensity}/百字），表达不够精准`);
+  if (vagueStats && vagueStats.count > 3) findings.push(`笼统词出现 ${vagueStats.count} 次（${Object.keys(vagueStats.detail).join('、')}），建议用更精准的词汇替代`);
+  if (longSentPct > 30) findings.push(`超长句占比 ${longSentPct}%，观众可能跟不上节奏`);
+  if (speed > 260) findings.push(`语速偏快（${speed} 字/分钟），建议控制在 180-220`);
+  if (speed < 140 && speed > 0) findings.push(`语速偏慢（${speed} 字/分钟），可适当提速`);
+  if (fillerStats['连接'] > fillerStats['语气'] && fillerStats['连接'] > 5) findings.push('连接词滥用问题突出，"然后/所以/但是"使用过多');
+  if (!findings.length) findings.push('整体表现不错，暂无突出问题');
+
+  // Optimization suggestions
+  const optimizations = [];
+  for (const [word, count] of sorted.slice(0, 8)) {
+    const repl = getReplacement(word);
+    if (count >= 2 && repl) {
+      optimizations.push({ word, count, replacement: repl });
+    }
+  }
+  // 加入笼统词的替换建议
+  if (vagueStats && vagueStats.count > 0) {
+    for (const [word, count] of Object.entries(vagueStats.detail).sort((a, b) => b[1] - a[1]).slice(0, 5)) {
+      const alts = vagueLookup[word];
+      if (alts && count >= 1) {
+        optimizations.push({ word, count, replacement: alts.slice(0, 3).join('、') });
+      }
+    }
+  }
+
+  const mm = Math.floor(durationSec / 60).toString().padStart(2, '0');
+  const ss = (durationSec % 60).toString().padStart(2, '0');
+
+  // Save data for markdown copy
+  reportContent._reportData = {
+    charCount, mm, ss, speed, totalFillers, vagueCount,
+    fillerDensity, vagueDensity, totalScore, uniqueRatio,
+    avgSentLen, longSentPct, fluencyScore, rhythmScore, expressScore,
+    toneCount: fillerStats['语气'], conjCount: fillerStats['连接'],
+    habitCount: fillerStats['口头禅'], sentCount: sentences.length,
+    posCount: emotionStats['积极'], negCount: emotionStats['消极'],
+    findings, optimizations, topWords: sorted.slice(0, 5)
+  };
+
+  let llmSection = `
+<div id="llmReportSection" class="skeleton-loading">
+  <div class="progress-track"><div class="progress-fill"></div></div>
+  <div class="stage-list">
+    <div class="stage-item active" data-stage="1"><span class="stage-dot active"></span> 口头语诊断</div>
+    <div class="stage-item" data-stage="2"><span class="stage-dot"></span> 句子结构分析</div>
+    <div class="stage-item" data-stage="3"><span class="stage-dot"></span> 情绪分布扫描</div>
+    <div class="stage-item" data-stage="4"><span class="stage-dot"></span> 改进建议生成</div>
+  </div>
+  <div class="skeleton-blocks">
+    <div class="skeleton-block"></div>
+    <div class="skeleton-block"></div>
+    <div class="skeleton-block"></div>
+    <div class="skeleton-block"></div>
+    <div class="skeleton-block"></div>
+  </div>
+</div>`;
+
+  let html = `
+<div class="report-overview">
+  <div class="report-card">
+    <div class="label">总体评分</div>
+    <div class="value ${totalScore >= 70 ? 'green' : totalScore >= 50 ? 'blue' : 'red'}">${totalScore}</div>
+  </div>
+  <div class="report-card">
+    <div class="label">口头语密度</div>
+    <div class="value ${fillerDensity < 4 ? 'green' : fillerDensity < 7 ? 'blue' : 'red'}">${fillerDensity}</div>
+    <div class="label">/百字</div>
+  </div>
+  <div class="report-card">
+    <div class="label">模糊词密度</div>
+    <div class="value ${vagueDensity < 3 ? 'green' : vagueDensity < 6 ? 'blue' : 'red'}">${vagueDensity}</div>
+    <div class="label">/百字</div>
+  </div>
+  <div class="report-card">
+    <div class="label">语速 · 时长</div>
+    <div class="value blue">${speed}</div>
+    <div class="label">字/分钟 · ${mm}:${ss}</div>
+  </div>
+</div>
+
+<h3>📈 五维指标</h3>
+<div class="report-section">
+  <div class="report-row"><span class="r-label">流畅度</span><span class="r-value ${fluencyScore >= 70 ? 'good' : fluencyScore >= 50 ? 'warn' : 'bad'}">${fluencyScore} 分</span></div>
+  <div class="report-row"><span class="r-label">节奏</span><span class="r-value ${rhythmScore >= 70 ? 'good' : rhythmScore >= 50 ? 'warn' : 'bad'}">${rhythmScore} 分</span></div>
+  <div class="report-row"><span class="r-label">表达</span><span class="r-value ${expressScore >= 70 ? 'good' : expressScore >= 50 ? 'warn' : 'bad'}">${expressScore} 分 · 词汇多样性 ${uniqueRatio}</span></div>
+  <div class="report-row" id="reportStructEnergy"><span class="r-label">结构 · 能量</span><span class="r-value" style="color:var(--accent)">🤖 DeepSeek 分析中</span></div>
+</div>
+
+<h3>🔍 关键发现</h3>
+<div class="report-section">
+  ${findings.map(f => `<div class="report-row"><span>${findings.indexOf(f) + 1}. ${f}</span></div>`).join('')}
+</div>
+
+<h3>📊 口头语 & 模糊词统计</h3>
+<div class="report-section">
+  <div class="report-row"><span class="r-label">口头语总数</span><span class="r-value ${totalFillers > 20 ? 'bad' : totalFillers > 10 ? 'warn' : 'good'}">${totalFillers} 次</span></div>
+  <div class="report-row"><span class="r-label">　语气词</span><span class="r-value">${fillerStats['语气']} 次</span></div>
+  <div class="report-row"><span class="r-label">　连接词滥用</span><span class="r-value">${fillerStats['连接']} 次</span></div>
+  ${(() => { const conjWords = sorted.filter(([w]) => fillerLookup[w] === '连接').slice(0,5); return conjWords.length > 0 ? `<div class="report-row"><span class="r-label">　　└ 具体</span><span class="r-value" style="font-size:12px">${conjWords.map(([w,c]) => w+'×'+c).join('，')}</span></div>` : ''; })()}
+  <div class="report-row"><span class="r-label">　口头禅</span><span class="r-value">${fillerStats['口头禅']} 次</span></div>
+  <div class="report-row"><span class="r-label">模糊词</span><span class="r-value ${vagueCount > 15 ? 'bad' : vagueCount > 8 ? 'warn' : 'good'}">${vagueCount} 次</span></div>
+  <div class="report-row"><span class="r-label">平均句长</span><span class="r-value">${avgSentLen} 字 · ${sentences.length} 个句子</span></div>
+  ${longSentPct > 0 ? `<div class="report-row"><span class="r-label">超长句占比</span><span class="r-value ${longSentPct > 30 ? 'bad' : 'warn'}">${longSentPct}%（>40字）</span></div>` : ''}
+</div>
+
+<h3>🏆 高频词 Top 5</h3>
+<div class="report-section">
+  ${sorted.slice(0, 5).map(([w, c], i) => {
+    const cat = fillerLookup[w] || '语气';
+    return `<div class="report-row"><span>${i+1}. <span class="report-tag ${cat === '模糊词' ? 'vague' : 'filler'}">${escapeHtml(w)}</span></span><span class="r-value">${c} 次</span></div>`;
+  }).join('') || '<div class="no-data">暂无数据</div>'}
+</div>
+
+<h3>🎯 情绪分析</h3>
+<div class="report-section">
+  <div class="report-row"><span>积极词</span><span class="r-value" style="color:#4dc9f6">${emotionStats['积极']} 次</span></div>
+  <div class="report-row"><span>消极词</span><span class="r-value" style="color:#c084fc">${emotionStats['消极']} 次</span></div>
+  <div class="report-row"><span>积极占比</span><span class="r-value">${emotionStats['积极'] + emotionStats['消极'] > 0 ? Math.round(emotionStats['积极']/(emotionStats['积极']+emotionStats['消极'])*100) : 0}%</span></div>
+</div>
+
+<h3>💡 优化建议</h3>
+<div class="report-section">
+  ${optimizations.length > 0 ? optimizations.map(o => `
+    <div class="report-fix">
+      <div class="orig">"${escapeHtml(o.word)}" ×${o.count}</div>
+      <div class="sugg">→ "${escapeHtml(o.replacement)}"</div>
+    </div>
+  `).join('') : '<div class="no-data">暂无明显需要优化的高频词</div>'}
+</div>
+`;
+
+  reportContent.innerHTML = html + llmSection;
+  reportOverlay.classList.add('show');
+  document.body.style.overflow = 'hidden';
+
+  // Save to history
+  saveCurrentReportToHistory();
+
+  // Stage advancement animation
+  const stages = document.querySelectorAll('#llmReportSection .stage-item');
+  let stageIdx = 1;
+  const stageInterval = setInterval(() => {
+    if (stageIdx > stages.length) { clearInterval(stageInterval); return; }
+    const el = document.querySelector(`#llmReportSection .stage-item[data-stage="${stageIdx}"]`);
+    if (el) {
+      el.classList.add('active');
+      const dot = el.querySelector('.stage-dot');
+      if (dot) dot.classList.add('active');
+    }
+    if (stageIdx > 1) {
+      const prev = document.querySelector(`#llmReportSection .stage-item[data-stage="${stageIdx - 1}"]`);
+      if (prev) {
+        prev.classList.add('done'); prev.classList.remove('active');
+        const pd = prev.querySelector('.stage-dot');
+        if (pd) { pd.classList.add('done'); pd.classList.remove('active'); }
+      }
+    }
+    stageIdx++;
+    if (stageIdx > stages.length) clearInterval(stageInterval);
+  }, 3000);
+  // Store for cleanup
+  reportContent._stageInterval = stageInterval;
+
+  // Fetch LLM deep analysis via temp WebSocket
+  llmReport = '';
+  const stats = {
+    duration: durationSec,
+    char_count: rawText.length,
+    speed: speed,
+    filler_density: fillerDensity,
+    vague_density: vagueDensity,
+    pos_count: emotionStats['积极'],
+    neg_count: emotionStats['消极']
+  };
+  const llmWs = new WebSocket('ws://localhost:8766');
+  llmWs.onopen = () => {
+    llmWs.send(JSON.stringify({ action: 'report', text: reportText, stats: stats, config: getLLMConfig() }));
+  };
+  llmWs.onmessage = (event) => {
+    const data = JSON.parse(event.data);
+    if (data.action === 'report') {
+      llmReport = data.report || '';
+      // Clear stage interval
+      if (reportContent._stageInterval) { clearInterval(reportContent._stageInterval); reportContent._stageInterval = null; }
+      const llmDiv = document.getElementById('llmReportSection');
+      if (llmDiv && llmReport) {
+        llmDiv.className = 'report-section';
+        llmDiv.innerHTML = convertMarkdownToHtml(llmReport);
+        // Update 五维指标 row
+        const seRow = document.getElementById('reportStructEnergy');
+        if (seRow) {
+          seRow.querySelector('.r-value').textContent = '✅ 已完成';
+          seRow.querySelector('.r-value').className = 'r-value good';
+        }
+      } else if (llmDiv) {
+        llmDiv.innerHTML = '<div class="no-data">⚠️ LLM 分析暂时不可用，请稍后重试</div>';
+      }
+      llmWs.close();
+    }
+  };
+  llmWs.onerror = () => {
+    if (reportContent._stageInterval) { clearInterval(reportContent._stageInterval); }
+    const llmDiv = document.getElementById('llmReportSection');
+    if (llmDiv) {
+      llmDiv.innerHTML = '<div class="no-data">⚠️ DeepSeek 连接失败，请确认后端已启动</div>';
+    }
+    llmWs.close();
+  };
+  setTimeout(() => {
+    if (llmWs.readyState === WebSocket.OPEN) {
+      if (reportContent._stageInterval) { clearInterval(reportContent._stageInterval); }
+      const llmDiv = document.getElementById('llmReportSection');
+      if (llmDiv && !llmReport) {
+        llmDiv.innerHTML = '<div class="no-data">⏱️ LLM 分析超时，请稍后重试</div>';
+      }
+      llmWs.close();
+    }
+  }, 60000);
+}
+// ============ Simple Markdown → HTML ============
+function convertMarkdownToHtml(md) {
+  if (!md) return '';
+  const div = document.createElement('div');
+  div.textContent = md;
+  let html = div.innerHTML;
+  html = html.replace(/^### (.+)$/gm, '<h4>$1</h4>');
+  html = html.replace(/^## (.+)$/gm, '<h3>$1</h3>');
+  html = html.replace(/\*\*(.+?)\*\*/g, '<strong>$1</strong>');
+  // 语义标记高亮：原文红色，建议绿色
+  html = html.replace(/^原文：(.+)$/gm, '<span class=\"report-bad\">⚠ 原文：$1</span>');
+  html = html.replace(/^建议：(.+)$/gm, '<span class=\"report-good\">✅ 建议：$1</span>');
+  if (html.includes('|')) {
+    const lines = html.split('\n');
+    let result = [];
+    let inTable = false;
+    for (const line of lines) {
+      if (line.includes('|') && line.trim().startsWith('|')) {
+        if (!inTable) { result.push('<table>'); inTable = true; }
+        const cells = line.split('|').filter(c => c.trim());
+        if (line.includes('---')) continue;
+        const tag = inTable && result.filter(l => l === '<tr>').length === 0 ? 'th' : 'td';
+        result.push('<tr>' + cells.map(c => '<' + tag + '>' + c.trim() + '</' + tag + '>').join('') + '</tr>');
+      } else {
+        if (inTable) { result.push('</table>'); inTable = false; }
+        if (line.trim()) result.push('<p>' + line + '</p>');
+        else result.push('<br>');
+      }
+    }
+    if (inTable) result.push('</table>');
+    html = result.join('\n');
+  } else {
+    html = html.split('\n\n').map(p => '<p>' + p.replace(/\n/g, '<br>') + '</p>').join('');
+  }
+  return html;
+}
+
+// ============ Close Report ============
+function closeReport() {
+  if (reportContent._stageInterval) { clearInterval(reportContent._stageInterval); reportContent._stageInterval = null; }
+  reportOverlay.classList.remove('show');
+  document.body.style.overflow = '';
+}
+
+// ============ 复制报告 (Markdown) ============
+function generateMarkdownReport(data) {
+  const d = data;
+  const now = new Date();
+  const ts = `${now.getFullYear()}-${String(now.getMonth()+1).padStart(2,'0')}-${String(now.getDate()).padStart(2,'0')} ${String(now.getHours()).padStart(2,'0')}:${String(now.getMinutes()).padStart(2,'0')}`;
+
+let md = `# 📊 表达教练 · 质量报告
+
+> 生成时间：${ts}  |  时长：${d.mm}:${d.ss}  |  总字数：${d.charCount}
+
+---
+
+## 📈 总览
+
+| 指标 | 数值 |
+|------|------|
+| 总体评分 | **${d.totalScore}** 分 |
+| 口头语密度 | ${d.fillerDensity} /百字 |
+| 模糊词密度 | ${d.vagueDensity} /百字 |
+| 语速 | ${d.speed} 字/分钟 |
+
+## 📐 五维指标
+
+| 维度 | 评分 |
+|------|------|
+| 流畅度 | ${d.fluencyScore} 分 |
+| 节奏 | ${d.rhythmScore} 分 |
+| 表达 | ${d.expressScore} 分 · 词汇多样性 ${d.uniqueRatio} |
+| 结构 · 能量 | （需接入 LLM） |
+
+## 🔍 关键发现
+
+`;
+  for (const f of d.findings) {
+    md += `${d.findings.indexOf(f) + 1}. ${f}\n`;
+  }
+
+  md += `
+## 📊 口头语 & 模糊词统计
+
+| 类别 | 次数 |
+|------|------|
+| 口头语总数 | ${d.totalFillers} 次 |
+| 　语气词 | ${d.toneCount} 次 |
+| 　连接词滥用 | ${d.conjCount} 次 |
+| 　口头禅 | ${d.habitCount} 次 |
+| 模糊词 | ${d.vagueCount} 次 |
+| 平均句长 | ${d.avgSentLen} 字 · ${d.sentCount} 句子 |
+`;
+  if (d.longSentPct > 0) {
+    md += `| 超长句占比 | ${d.longSentPct}%（>40字） |\n`;
+  }
+
+  md += `
+## 🎯 情绪分析
+
+| 类别 | 次数 |
+|------|------|
+| 积极词 | ${d.posCount} 次 |
+| 消极词 | ${d.negCount} 次 |
+| 积极占比 | ${d.posCount + d.negCount > 0 ? Math.round(d.posCount/(d.posCount+d.negCount)*100) : 0}% |
+
+`;
+
+  md += `
+## 🏆 高频词 Top 5
+
+`;
+  let rank = 1;
+  for (const [w, c] of d.topWords) {
+    const cat = fillerLookup[w] || '语气';
+    md += `${rank}. **${w}** ×${c}  \`${cat}\`\n`;
+    rank++;
+  }
+
+  md += `
+## 💡 优化建议
+
+`;
+  if (d.optimizations.length > 0) {
+    for (const o of d.optimizations) {
+      md += `- \`${o.word}\` → **${o.replacement}**（出现 ${o.count} 次）\n`;
+    }
+  } else {
+    md += `暂无明显需要优化的高频词\n`;
+  }
+
+  md += '\n---\n\n## 🤖 DeepSeek 深度分析\n\n';
+  if (llmReport) {
+    md += llmReport + '\n';
+  } else {
+    md += '> ⏳ LLM 分析尚未完成，请等待报告加载完毕后再复制\n';
+  }
+  return md;
+}
+
+function copyReport() {
+  // Use stored data from showReport, or recalculate if missing
+  const d = reportContent._reportData;
+  if (!d) {
+    alert('请先生成报告');
+    return;
+  }
+
+  const md = generateMarkdownReport(d);
+
+  // Copy to clipboard
+  navigator.clipboard.writeText(md).then(() => {
+    const btn = document.getElementById('btnCopyReport');
+    btn.textContent = '✅ 已复制';
+    btn.classList.add('copied');
+    setTimeout(() => {
+      btn.textContent = '📋 复制 Markdown';
+      btn.classList.remove('copied');
+    }, 2000);
+  }).catch(err => {
+    alert('复制失败，请手动复制');
+  });
+
+  // Also save to localStorage
+  const durationSec = startTime ? Math.floor((Date.now() - startTime) / 1000) : 0;
+  const reports = JSON.parse(localStorage.getItem('koubo_reports') || '[]');
+  reports.unshift({
+    time: new Date().toISOString(),
+    duration: durationSec,
+    score: d.totalScore,
+    charCount: d.charCount,
+    markdown: md,
+    text: fullText
+  });
+  if (reports.length > 20) reports.length = 20;
+  localStorage.setItem('koubo_reports', JSON.stringify(reports));
+}
+
+document.getElementById('btnCopyReport').addEventListener('click', copyReport);
+
+btnReport.addEventListener('click', showReport);
+btnCloseReport.addEventListener('click', closeReport);
+reportOverlay.addEventListener('click', (e) => {
+  if (e.target === reportOverlay) closeReport();
+});
+document.addEventListener('keydown', (e) => {
+  if (e.key === 'Escape' && reportOverlay.classList.contains('show')) {
+    closeReport();
+    return;
+  }
+  // Space = start/stop recording
+  if (e.key === ' ' || e.code === 'Space') {
+    const tag = document.activeElement?.tagName;
+    // Don't fire when user is typing in a field or when overlay is open
+    if (tag === 'INPUT' || tag === 'TEXTAREA') return;
+    if (settingsOverlay.classList.contains('show') || reportOverlay.classList.contains('show')) return;
+    e.preventDefault();
+    isRecording ? stopRecording() : startRecording();
+  }
+});
+
+// ============ Controls ============
+// Settings
+const settingsOverlay = document.getElementById('settingsOverlay');
+let llmConfig = JSON.parse(localStorage.getItem('llm_config') || '{}');
+
+// Get the effective API key for current provider
+function getApiKey() {
+  const p = llmConfig.provider || 'deepseek';
+  if (llmConfig.api_keys && llmConfig.api_keys[p]) return llmConfig.api_keys[p];
+  return llmConfig.api_key || '';
+}
+
+// Build config object for sending to backend (always has correct api_key)
+function getLLMConfig() {
+  return {
+    provider: llmConfig.provider || 'deepseek',
+    api_key: getApiKey(),
+    base_url: llmConfig.base_url || '',
+    model: llmConfig.model || 'deepseek-chat',
+    report_prompt: llmConfig.report_prompt || '',
+  };
+}
+
+function loadSettings() {
+  const provider = llmConfig.provider || 'deepseek';
+  document.getElementById('setProvider').value = provider;
+  // Load per-provider API keys
+  const keys = llmConfig.api_keys || {};
+  document.getElementById('setKey_deepseek').value = keys.deepseek || llmConfig.api_key || '';
+  document.getElementById('setKey_zhipu').value = keys.zhipu || '';
+  document.getElementById('setKey_qwen').value = keys.qwen || '';
+  document.getElementById('setKey_doubao').value = keys.doubao || '';
+  document.getElementById('setKey_openai').value = keys.openai || '';
+  document.getElementById('setKey_kimi').value = keys.kimi || '';
+  document.getElementById('setKey_siliconflow').value = keys.siliconflow || '';
+  document.getElementById('setKey_baidu').value = keys.baidu || '';
+  document.getElementById('setKey_bailian').value = keys.bailian || '';
+  document.getElementById('setKey_claude').value = keys.claude || '';
+  document.getElementById('setKey_gemini').value = keys.gemini || '';
+  document.getElementById('setBaseUrl').value = llmConfig.base_url || 'https://api.deepseek.com/v1/chat/completions';
+  document.getElementById('setModel').value = llmConfig.model || 'deepseek-chat';
+  document.getElementById('setReportPrompt').value = llmConfig.report_prompt || '';
+  // Show/hide key fields based on provider
+  updateProviderKeyFields(provider);
+}
+
+function updateProviderKeyFields(provider) {
+  const rows = {
+    deepseek: 'rowDeepSeekKey', zhipu: 'rowZhipuKey', qwen: 'rowQwenKey',
+    doubao: 'rowDoubaoKey', openai: 'rowOpenAIKey',
+    kimi: 'rowKimiKey', siliconflow: 'rowSiliconKey',
+    baidu: 'rowBaiduKey', bailian: 'rowBailianKey',
+    claude: 'rowClaudeKey', gemini: 'rowGeminiKey'
+  };
+  for (const [p, rowId] of Object.entries(rows)) {
+    document.getElementById(rowId).style.display = (p === provider) ? '' : 'none';
+  }
+}
+
+document.getElementById('btnSettings').addEventListener('click', () => {
+  loadSettings();
+  settingsOverlay.classList.add('show');
+});
+document.getElementById('btnSettingsCancel').addEventListener('click', () => {
+  settingsOverlay.classList.remove('show');
+});
+document.getElementById('btnSettingsSave').addEventListener('click', () => {
+  const provider = document.getElementById('setProvider').value;
+  llmConfig = {
+    provider: provider,
+    api_keys: {
+      deepseek: document.getElementById('setKey_deepseek').value,
+      zhipu: document.getElementById('setKey_zhipu').value,
+      qwen: document.getElementById('setKey_qwen').value,
+      doubao: document.getElementById('setKey_doubao').value,
+      openai: document.getElementById('setKey_openai').value,
+      kimi: document.getElementById('setKey_kimi').value,
+      siliconflow: document.getElementById('setKey_siliconflow').value,
+      baidu: document.getElementById('setKey_baidu').value,
+      bailian: document.getElementById('setKey_bailian').value,
+      claude: document.getElementById('setKey_claude').value,
+      gemini: document.getElementById('setKey_gemini').value,
+    },
+    api_key: document.getElementById('setKey_' + provider).value,  // compat
+    base_url: document.getElementById('setBaseUrl').value,
+    model: document.getElementById('setModel').value,
+    report_prompt: document.getElementById('setReportPrompt').value
+  };
+  localStorage.setItem('llm_config', JSON.stringify(llmConfig));
+  settingsOverlay.classList.remove('show');
+});
+settingsOverlay.addEventListener('click', (e) => {
+  if (e.target === settingsOverlay) settingsOverlay.classList.remove('show');
+});
+
+// Float ball (minimal immersive mode)
+const floatBall = document.getElementById('floatBall');
+const floatBallBtn = document.getElementById('floatBallBtn');
+let fbDragging = false, fbStartX, fbStartY, fbStartLeft, fbStartTop;
+let fbMoved = false;
+
+floatBallBtn.addEventListener('pointerdown', (e) => {
+  fbDragging = true;
+  fbMoved = false;
+  fbStartX = e.clientX;
+  fbStartY = e.clientY;
+  const rect = floatBall.getBoundingClientRect();
+  fbStartLeft = rect.left;
+  fbStartTop = rect.top;
+  floatBallBtn.setPointerCapture(e.pointerId);
+  e.preventDefault();
+});
+
+floatBallBtn.addEventListener('pointermove', (e) => {
+  if (!fbDragging) return;
+  const dx = e.clientX - fbStartX;
+  const dy = e.clientY - fbStartY;
+  if (Math.abs(dx) < 3 && Math.abs(dy) < 3) return;
+  fbMoved = true;
+  let left = fbStartLeft + dx;
+  let top = fbStartTop + dy;
+  // Clamp to viewport
+  left = Math.max(0, Math.min(left, window.innerWidth - 40));
+  top  = Math.max(0, Math.min(top, window.innerHeight - 40));
+  floatBall.style.left = left + 'px';
+  floatBall.style.right = 'auto';
+  floatBall.style.top = top + 'px';
+});
+
+floatBallBtn.addEventListener('pointerup', (e) => {
+  fbDragging = false;
+  floatBallBtn.releasePointerCapture(e.pointerId);
+  if (!fbMoved) {
+    // It was a click — toggle menu
+    floatBall.classList.toggle('open');
+  } else {
+    // Snap to nearest edge
+    const rect = floatBall.getBoundingClientRect();
+    const toLeft = rect.left;
+    const toRight = window.innerWidth - rect.right;
+    if (toLeft < toRight) {
+      floatBall.style.left = '8px';
+      floatBall.style.right = 'auto';
+    } else {
+      floatBall.style.left = 'auto';
+      floatBall.style.right = '8px';
+    }
+  }
+});
+
+// Close float ball menu on outside click (only when not dragging)
+document.addEventListener('click', (e) => {
+  if (!floatBall.contains(e.target)) floatBall.classList.remove('open');
+});
+
+// Mini stats card draggable (drag the wrapper)
+const miniStatsWrap = document.getElementById('miniStatsWrap');
+let msDragging = false, msStartX, msStartY, msStartLeft, msStartTop;
+miniStatsWrap.addEventListener('pointerdown', (e) => {
+  // Don't drag when clicking buttons inside
+  if (e.target.tagName === 'BUTTON' || e.target.closest('button')) return;
+  msDragging = true;
+  msStartX = e.clientX;
+  msStartY = e.clientY;
+  const rect = miniStatsWrap.getBoundingClientRect();
+  msStartLeft = rect.left;
+  msStartTop = rect.top;
+  miniStatsWrap.style.transition = 'none';
+  miniStatsWrap.setPointerCapture(e.pointerId);
+  e.preventDefault();
+});
+miniStatsWrap.addEventListener('pointermove', (e) => {
+  if (!msDragging) return;
+  let left = msStartLeft + (e.clientX - msStartX);
+  let top  = msStartTop  + (e.clientY - msStartY);
+  left = Math.max(0, Math.min(left, window.innerWidth - miniStatsWrap.offsetWidth));
+  top  = Math.max(0, Math.min(top, window.innerHeight - miniStatsWrap.offsetHeight));
+  miniStatsWrap.style.left = left + 'px';
+  miniStatsWrap.style.right = 'auto';
+  miniStatsWrap.style.bottom = 'auto';
+  miniStatsWrap.style.top = top + 'px';
+});
+miniStatsWrap.addEventListener('pointerup', (e) => {
+  msDragging = false;
+  miniStatsWrap.style.transition = 'all 0.4s cubic-bezier(0.4, 0, 0.2, 1)';
+  miniStatsWrap.releasePointerCapture(e.pointerId);
+});
+miniStatsWrap.addEventListener('lostpointercapture', () => {
+  if (msDragging) {
+    msDragging = false;
+    miniStatsWrap.style.transition = 'all 0.4s cubic-bezier(0.4, 0, 0.2, 1)';
+  }
+});
+// Float ball menu items
+document.getElementById('fbSettings').addEventListener('click', () => {
+  floatBall.classList.remove('open');
+  loadSettings();
+  settingsOverlay.classList.add('show');
+});
+document.getElementById('fbHistory').addEventListener('click', () => {
+  floatBall.classList.remove('open');
+  renderHistory();
+  historyOverlay.classList.add('show');
+  document.body.style.overflow = 'hidden';
+});
+document.getElementById('fbReset').addEventListener('click', () => {
+  floatBall.classList.remove('open');
+  document.getElementById('btnReset').click();
+});
+
+// Settings: toggle advanced
+const advancedSettings = document.getElementById('advancedSettings');
+const btnToggleAdvanced = document.getElementById('btnToggleAdvanced');
+btnToggleAdvanced.addEventListener('click', () => {
+  const visible = advancedSettings.style.display !== 'none';
+  advancedSettings.style.display = visible ? 'none' : 'block';
+  btnToggleAdvanced.textContent = visible ? '▼ 高级选项' : '▲ 收起高级选项';
+});
+
+// Settings: auto-fill provider defaults
+const PROVIDER_DEFAULTS = {
+  deepseek: { baseUrl: 'https://api.deepseek.com/v1/chat/completions', model: 'deepseek-v4-pro' },
+  zhipu: { baseUrl: 'https://open.bigmodel.cn/api/paas/v4/chat/completions', model: 'glm-4-plus' },
+  qwen: { baseUrl: 'https://dashscope.aliyuncs.com/compatible-mode/v1/chat/completions', model: 'qwen-plus' },
+  doubao: { baseUrl: 'https://ark.cn-beijing.volces.com/api/v3/chat/completions', model: 'doubao-pro-32k' },
+  kimi: { baseUrl: 'https://api.moonshot.cn/v1/chat/completions', model: 'kimi-k2-0905-preview' },
+  siliconflow: { baseUrl: 'https://api.siliconflow.cn/v1/chat/completions', model: 'deepseek-ai/DeepSeek-V4-Pro' },
+  baidu: { baseUrl: 'https://qianfan.baidubce.com/v2/chat/completions', model: 'ernie-4.5-turbo-128k' },
+  bailian: { baseUrl: 'https://dashscope.aliyuncs.com/compatible-mode/v1/chat/completions', model: 'qwen-plus' },
+  openai: { baseUrl: 'https://api.openai.com/v1/chat/completions', model: 'gpt-4o' },
+  ollama: { baseUrl: 'http://localhost:11434/v1/chat/completions', model: 'qwen3' },
+  claude: { baseUrl: 'https://api.anthropic.com/v1/messages', model: 'claude-sonnet-4-20250514' },
+  gemini: { baseUrl: 'https://generativelanguage.googleapis.com/v1beta/openai/chat/completions', model: 'gemini-2.5-flash' }
+};
+document.getElementById('setProvider').addEventListener('change', function() {
+  const def = PROVIDER_DEFAULTS[this.value];
+  if (def) {
+    document.getElementById('setBaseUrl').value = def.baseUrl;
+    document.getElementById('setModel').value = def.model;
+  }
+  updateProviderKeyFields(this.value);
+});
+
+// ============ Theme System ============
+const THEMES = {
+  'night-warm': {
+    name: '暗夜暖',
+    vars: { '--bg':'#0d1114', '--panel-bg':'#15191d', '--border':'#2a3040', '--text':'#e1e4ed', '--text-dim':'#7b8299', '--accent':'#6c8cff', '--accent-warm':'#f0a050', '--danger':'#ff6b7a', '--warn':'#f0a050', '--success':'#5ddb9e', '--info':'#4dc9f6', '--filler':'#ff6b7a', '--vague':'#e6b800' }
+  },
+  'cyberpunk': {
+    name: '赛博朋克',
+    vars: { '--bg':'#0a0a0f', '--panel-bg':'#111122', '--border':'#2a1040', '--text':'#e0d0ff', '--text-dim':'#8877aa', '--accent':'#ff00ff', '--accent-warm':'#ff6600', '--danger':'#ff2266', '--warn':'#ffaa00', '--success':'#00ffcc', '--info':'#00ccff', '--filler':'#ff2266', '--vague':'#ffaa00' }
+  },
+  'ocean': {
+    name: '深海蓝',
+    vars: { '--bg':'#0a1018', '--panel-bg':'#111b28', '--border':'#1e3048', '--text':'#d8e4f0', '--text-dim':'#6b88a8', '--accent':'#4d94ff', '--accent-warm':'#ff9944', '--danger':'#ee5566', '--warn':'#ee9944', '--success':'#44cc88', '--info':'#44bbee', '--filler':'#ee5566', '--vague':'#ddaa33' }
+  },
+  'ink-gold': {
+    name: '墨金',
+    vars: { '--bg':'#0c0c0c', '--panel-bg':'#161616', '--border':'#333333', '--text':'#d4d4d4', '--text-dim':'#777777', '--accent':'#d4a853', '--accent-warm':'#e8c56d', '--danger':'#c94a4a', '--warn':'#d4a853', '--success':'#6abf6a', '--info':'#6a9fbf', '--filler':'#c94a4a', '--vague':'#bfa04a' }
+  },
+  'sakura': {
+    name: '樱花粉',
+    vars: { '--bg':'#0a0a0a', '--panel-bg':'#141414', '--border':'#d9447a', '--text':'#e8d8e0', '--text-dim':'#997788', '--accent':'#d9447a', '--accent-warm':'#e86699', '--danger':'#e84466', '--warn':'#e86699', '--success':'#66ddaa', '--info':'#66bbee', '--filler':'#e84466', '--vague':'#dd9955' }
+  },
+  'apple-warm': {
+    name: '暖白',
+    vars: { '--bg':'#f2eee9', '--panel-bg':'#faf8f5', '--border':'#e0d8cd', '--text':'#2c2416', '--text-dim':'#9c9484', '--accent':'#c89440', '--accent-warm':'#d4a853', '--danger':'#d95b5b', '--warn':'#d4a853', '--success':'#5baa6e', '--info':'#6a9fbf', '--filler':'#d95b5b', '--vague':'#bfa04a' }
+  },
+  'minimal': {
+    name: '极简沉浸',
+    vars: { '--bg':'#ffffff', '--panel-bg':'#ffffff', '--border':'#e5e5e5', '--text':'#000000', '--text-dim':'#999999', '--accent':'#000000', '--accent-warm':'#555555', '--danger':'#cc4444', '--warn':'#996600', '--success':'#338855', '--info':'#557799', '--filler':'#cc4444', '--vague':'#996600' }
+  }
+};
+
+function applyTheme(themeId) {
+  const theme = THEMES[themeId];
+  if (!theme) return;
+  const root = document.documentElement;
+  for (const [key, val] of Object.entries(theme.vars)) {
+    root.style.setProperty(key, val);
+  }
+  localStorage.setItem('koubo_trainer_theme', themeId);
+  const sel = document.getElementById('setTheme');
+  if (sel) sel.value = themeId;
+  // Scanlines only for cyberpunk
+  document.querySelector('.scanlines').style.display = (themeId === 'cyberpunk') ? 'block' : 'none';
+  // Minimal immersive layout
+  document.body.classList.toggle('minimal', themeId === 'minimal');
+}
+
+function initTheme() {
+  const saved = localStorage.getItem('koubo_trainer_theme') || 'night-warm';
+  applyTheme(saved);
+}
+
+document.getElementById('setTheme').addEventListener('change', function() {
+  applyTheme(this.value);
+});
+
+// ============ History ============
+const HISTORY_KEY = 'koubo_trainer_history';
+const MAX_HISTORY = 50;
+
+function loadHistory() {
+  try { return JSON.parse(localStorage.getItem(HISTORY_KEY)) || []; }
+  catch(e) { return []; }
+}
+
+function saveHistory(entry) {
+  const history = loadHistory();
+  history.unshift(entry);
+  if (history.length > MAX_HISTORY) history.length = MAX_HISTORY;
+  localStorage.setItem(HISTORY_KEY, JSON.stringify(history));
+}
+
+function saveCurrentReportToHistory() {
+  const d = reportContent._reportData;
+  if (!d) return;
+  const topFillers = d.topWords ? d.topWords.filter(([w]) => fillerLookup[w] && fillerLookup[w] !== '模糊词').slice(0, 3) : [];
+  const topVague = d.topWords ? d.topWords.filter(([w]) => fillerLookup[w] === '模糊词').slice(0, 3) : [];
+  const now = new Date();
+  const entry = {
+    date: `${now.getFullYear()}-${String(now.getMonth()+1).padStart(2,'0')}-${String(now.getDate()).padStart(2,'0')} ${String(now.getHours()).padStart(2,'0')}:${String(now.getMinutes()).padStart(2,'0')}`,
+    score: d.totalScore,
+    duration: Math.floor((startTime ? (Date.now() - startTime) / 1000 : 0)),
+    fillerDensity: d.fillerDensity,
+    vagueDensity: d.vagueDensity,
+    charCount: d.charCount,
+    speed: d.speed,
+    topFillers: topFillers.map(([w,c]) => `${w}×${c}`),
+    topVague: topVague.map(([w,c]) => `${w}×${c}`),
+    fullText: fullText,
+    punctuatedText: punctuatedText,
+    mm: d.mm, ss: d.ss,
+    totalFillers: d.totalFillers, vagueCount: d.vagueCount,
+    uniqueRatio: d.uniqueRatio, avgSentLen: d.avgSentLen, longSentPct: d.longSentPct,
+    fluencyScore: d.fluencyScore, rhythmScore: d.rhythmScore, expressScore: d.expressScore,
+    toneCount: d.toneCount, conjCount: d.conjCount, habitCount: d.habitCount,
+    sentCount: d.sentCount, posCount: d.posCount, negCount: d.negCount,
+    topWords: d.topWords || [],
+    findings: d.findings || [],
+    optimizations: d.optimizations || []
+  };
+  saveHistory(entry);
+}
+
+function copySampleText() {
+  navigator.clipboard.writeText(SAMPLE_TEXT).then(() => {
+    const btn = document.querySelector('.btn-sample-copy');
+    if (btn) { btn.textContent = '✅ 已复制'; setTimeout(() => { btn.textContent = '📋 复制这段话'; }, 2000); }
+  });
+}
+
+function getScoreClass(score) { return score >= 70 ? 'high' : score >= 50 ? 'mid' : 'low'; }
+
+function renderHistory() {
+  const history = loadHistory();
+  const list = document.getElementById('historyList');
+  if (history.length === 0) {
+    list.innerHTML = '<div class="history-empty">还没有练习记录，开始录音吧 🎙</div>';
+    return;
+  }
+  let html = '';
+  for (let i = 0; i < history.length; i++) {
+    const h = history[i];
+    const sc = getScoreClass(h.score);
+    let compareHtml = '';
+    if (i < history.length - 1) {
+      const prev = history[i + 1];
+      const fdChange = h.fillerDensity - prev.fillerDensity;
+      if (fdChange < -1) compareHtml = `<span class="hi-compare better">📉 口头语密度比上次减少 ${Math.abs(fdChange).toFixed(1)}</span>`;
+      else if (fdChange > 1) compareHtml = `<span class="hi-compare worse">📈 口头语密度比上次增加 ${fdChange.toFixed(1)}</span>`;
+    }
+    const tags = [...(h.topFillers || []), ...(h.topVague || [])].join(' | ');
+    html += `<div class="history-item" data-idx="${i}">
+      <div class="hi-header">
+        <span class="hi-date">${h.date}</span>
+        <span class="hi-score ${sc}">⭐${h.score}分</span>
+      </div>
+      <div class="hi-meta">
+        口头语密度 ${h.fillerDensity}/百字 · 模糊词 ${h.vagueCount}次 · ${h.mm}:${h.ss}
+      </div>
+      ${tags ? `<div class="hi-meta">${tags}</div>` : ''}
+      ${compareHtml}
+    </div>`;
+  }
+  list.innerHTML = html;
+}
+
+const historyOverlay = document.getElementById('historyOverlay');
+document.getElementById('btnHistory').addEventListener('click', () => {
+  renderHistory();
+  historyOverlay.classList.add('show');
+  document.body.style.overflow = 'hidden';
+});
+document.getElementById('btnCloseHistory').addEventListener('click', () => {
+  historyOverlay.classList.remove('show');
+  document.body.style.overflow = '';
+});
+historyOverlay.addEventListener('click', (e) => {
+  if (e.target === historyOverlay) {
+    historyOverlay.classList.remove('show');
+    document.body.style.overflow = '';
+  }
+});
+
+document.getElementById('historyList').addEventListener('click', (e) => {
+  const item = e.target.closest('.history-item');
+  if (!item) return;
+  const idx = parseInt(item.dataset.idx);
+  const history = loadHistory();
+  const h = history[idx];
+  if (!h) return;
+  // Restore data and show report
+  historyOverlay.classList.remove('show');
+  document.body.style.overflow = '';
+  showHistoryReport(h);
+});
+
+document.getElementById('btnClearHistory').addEventListener('click', () => {
+  if (confirm('确定要清空所有练习记录吗？此操作不可撤销。')) {
+    localStorage.removeItem(HISTORY_KEY);
+    renderHistory();
+  }
+});
+
+function showHistoryReport(h) {
+  // Check if we have the original report data
+  if (h.totalFillers !== undefined) {
+    // Restore from stored data
+    const d = {
+      charCount: h.charCount, mm: h.mm, ss: h.ss,
+      speed: h.speed, totalFillers: h.totalFillers, vagueCount: h.vagueCount,
+      fillerDensity: h.fillerDensity, vagueDensity: h.vagueDensity,
+      totalScore: h.score, uniqueRatio: h.uniqueRatio,
+      avgSentLen: h.avgSentLen, longSentPct: h.longSentPct,
+      fluencyScore: h.fluencyScore, rhythmScore: h.rhythmScore, expressScore: h.expressScore,
+      toneCount: h.toneCount, conjCount: h.conjCount, habitCount: h.habitCount,
+      sentCount: h.sentCount, posCount: h.posCount, negCount: h.negCount,
+      findings: h.findings, optimizations: h.optimizations, topWords: h.topWords
+    };
+    reportContent._reportData = d;
+    // Build report HTML (reuse the same structure as showReport, minus LLM section)
+    const sc = getScoreClass(d.totalScore);
+    let html = `<div class="report-overview">
+  <div class="report-card">
+    <div class="label">总体评分</div>
+    <div class="value ${sc === 'high' ? 'green' : sc === 'mid' ? 'blue' : 'red'}">${d.totalScore}</div>
+  </div>
+  <div class="report-card">
+    <div class="label">口头语密度</div>
+    <div class="value ${d.fillerDensity < 4 ? 'green' : d.fillerDensity < 7 ? 'blue' : 'red'}">${d.fillerDensity}</div>
+    <div class="label">/百字</div>
+  </div>
+  <div class="report-card">
+    <div class="label">模糊词密度</div>
+    <div class="value ${d.vagueDensity < 3 ? 'green' : d.vagueDensity < 6 ? 'blue' : 'red'}">${d.vagueDensity}</div>
+    <div class="label">/百字</div>
+  </div>
+  <div class="report-card">
+    <div class="label">语速 · 时长</div>
+    <div class="value blue">${d.speed}</div>
+    <div class="label">字/分钟 · ${d.mm}:${d.ss}</div>
+  </div>
+</div>
+<h3>📈 五维指标</h3>
+<div class="report-section">
+  <div class="report-row"><span class="r-label">流畅度</span><span class="r-value ${d.fluencyScore >= 70 ? 'good' : d.fluencyScore >= 50 ? 'warn' : 'bad'}">${d.fluencyScore} 分</span></div>
+  <div class="report-row"><span class="r-label">节奏</span><span class="r-value ${d.rhythmScore >= 70 ? 'good' : d.rhythmScore >= 50 ? 'warn' : 'bad'}">${d.rhythmScore} 分</span></div>
+  <div class="report-row"><span class="r-label">表达</span><span class="r-value ${d.expressScore >= 70 ? 'good' : d.expressScore >= 50 ? 'warn' : 'bad'}">${d.expressScore} 分 · 词汇多样性 ${d.uniqueRatio}</span></div>
+  <div class="report-row"><span class="r-label">结构 · 能量</span><span class="r-value" style="color:var(--text-dim)">（历史记录）</span></div>
+</div>
+<h3>🔍 关键发现</h3>
+<div class="report-section">
+  ${(d.findings||[]).map(f => `<div class="report-row"><span>${(d.findings||[]).indexOf(f) + 1}. ${f}</span></div>`).join('')}
+</div>
+<h3>📊 口头语 & 模糊词统计</h3>
+<div class="report-section">
+  <div class="report-row"><span class="r-label">口头语总数</span><span class="r-value ${d.totalFillers > 20 ? 'bad' : d.totalFillers > 10 ? 'warn' : 'good'}">${d.totalFillers} 次</span></div>
+  <div class="report-row"><span class="r-label">　语气词</span><span class="r-value">${d.toneCount} 次</span></div>
+  <div class="report-row"><span class="r-label">　连接词滥用</span><span class="r-value">${d.conjCount} 次</span></div>
+  <div class="report-row"><span class="r-label">　口头禅</span><span class="r-value">${d.habitCount} 次</span></div>
+  <div class="report-row"><span class="r-label">模糊词</span><span class="r-value ${d.vagueCount > 15 ? 'bad' : d.vagueCount > 8 ? 'warn' : 'good'}">${d.vagueCount} 次</span></div>
+  <div class="report-row"><span class="r-label">平均句长</span><span class="r-value">${d.avgSentLen} 字 · ${d.sentCount} 个句子</span></div>
+  ${d.longSentPct > 0 ? `<div class="report-row"><span class="r-label">超长句占比</span><span class="r-value ${d.longSentPct > 30 ? 'bad' : 'warn'}">${d.longSentPct}%（>40字）</span></div>` : ''}
+</div>
+${(d.topWords||[]).length > 0 ? `<h3>🏆 高频词 Top 5</h3>
+<div class="report-section">
+  ${d.topWords.slice(0,5).map(([w, c], i) => {
+    const cat = fillerLookup[w] || '语气';
+    return '<div class="report-row"><span>'+(i+1)+'. <span class="report-tag ' + (cat === '模糊词' ? 'vague' : 'filler') + '">' + escapeHtml(w) + '</span></span><span class="r-value">' + c + ' 次</span></div>';
+  }).join('')}
+</div>` : ''}
+<div class="report-placeholder">
+  <div class="no-data">📝 这是历史记录，LLM 深度分析不可用<br><span style="font-size:12px;color:var(--text-dim)">提示：重新录制可以在新报告中获取实时分析</span></div>
+</div>`;
+    reportContent.innerHTML = html;
+    reportOverlay.classList.add('show');
+    document.body.style.overflow = 'hidden';
+  }
+}
+
+btnReset.addEventListener('click', () => {
+  clearSilenceTimer();
+  clearPauseTimer();
+  lastDurationSec = 0;
+  fullText = '';
+  interimText = '';
+  lineBreakPositions = [];
+  fillerStats = { '语气': 0, '连接': 0, '口头禅': 0, '模糊词': 0, detail: {} };
+  emotionStats = { '积极': 0, '消极': 0, detail: {} };
+  startTime = null;
+  stopTimer();
+  headerTimer.classList.remove('visible');
+  updateStats();
+  renderTranscript();
+  statusDot.className = 'status-dot';
+  statusText.textContent = '准备就绪';
+  hideReportBtn();
+  // 恢复统计面板
+  statsPanel.classList.remove('dimmed');
+  statsHeader.classList.remove('breathing');
+  statsHeaderText.textContent = '实时统计';
+  // Hide teleprompter
+  document.getElementById('teleprompter').style.display = 'none';
+  // Clear coach history
+  document.getElementById('coachHistory').innerHTML = '<div class="ch-empty">录音时针对性建议会出现在这里</div>';
+  updateCoachBar('');  // idle: robot only
+});
+
+// Stats panel toggle (header button + expand tab)
+const btnStatsExpand = document.getElementById('btnStatsExpand');
+document.getElementById('btnStatsToggle').addEventListener('click', () => {
+  statsPanel.classList.toggle('collapsed');
+  btnStatsExpand.classList.toggle('visible', statsPanel.classList.contains('collapsed'));
+});
+btnStatsExpand.addEventListener('click', () => {
+  statsPanel.classList.remove('collapsed');
+  btnStatsExpand.classList.remove('visible');
+});
+
+initTheme();
+renderTranscript();
+</script>
+</body>
+</html>
