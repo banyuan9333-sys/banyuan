@@ -1,6 +1,6 @@
 """
-口播练习 · Paraformer 流式识别后端
-中文专优 + 逐字流式 + 标点恢复 + DeepSeek LLM
+表达教练 · Paraformer 流式识别后端
+中文专优 + 逐字流式 + 标点恢复 + 多 LLM 支持
 """
 import asyncio
 import websockets
