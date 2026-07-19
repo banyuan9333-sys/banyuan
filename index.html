@@ -585,6 +585,9 @@
   }
   .settings-actions { display: flex; gap: 10px; justify-content: flex-end; margin-top: 20px; }
   .btn-save { background: var(--accent); border: none; color: #fff; padding: 10px 24px; border-radius: var(--radius-md); cursor: pointer; font-weight: 600; font-family: inherit; }
+  .key-toggle { cursor: pointer; font-size: 14px; margin-left: 6px; opacity: 0.5; transition: opacity 0.2s; user-select: none; }
+  .key-toggle:hover { opacity: 1; }
+  .key-toggle.showing { opacity: 1; }
 
   /* History Modal */
   .history-overlay {
@@ -1142,7 +1145,7 @@
       </select>
     </div>
     <div class="settings-row" id="rowDeepSeekKey">
-      <label>DeepSeek Key</label>
+      <label>DeepSeek Key <span class="key-toggle" onclick="toggleKeyVisibility()" title="显示/隐藏">👁</span></label>
       <input id="setKey_deepseek" type="password" placeholder="sk-...">
     </div>
     <div class="settings-row" id="rowZhipuKey" style="display:none;">
@@ -2769,6 +2772,43 @@ function updateProviderKeyFields(provider) {
     document.getElementById(rowId).style.display = (p === provider) ? '' : 'none';
   }
 }
+
+// 切换当前服务商 Key 的显示/隐藏
+let keyVisible = false;
+function toggleKeyVisibility() {
+  keyVisible = !keyVisible;
+  const provider = document.getElementById('setProvider').value;
+  const rowMap = {
+    deepseek: 'setKey_deepseek', zhipu: 'setKey_zhipu', qwen: 'setKey_qwen',
+    doubao: 'setKey_doubao', openai: 'setKey_openai',
+    kimi: 'setKey_kimi', siliconflow: 'setKey_siliconflow',
+    baidu: 'setKey_baidu', bailian: 'setKey_bailian',
+    claude: 'setKey_claude', gemini: 'setKey_gemini'
+  };
+  const inputId = rowMap[provider];
+  if (!inputId) return;
+  const input = document.getElementById(inputId);
+  if (!input) return;
+  input.type = keyVisible ? 'text' : 'password';
+  // 更新所有 toggle 图标
+  document.querySelectorAll('.key-toggle').forEach(el => {
+    el.textContent = keyVisible ? '🙈' : '👁';
+    el.classList.toggle('showing', keyVisible);
+  });
+}
+
+// 打开设置时重置为隐藏状态
+const _origLoadSettings = loadSettings;
+loadSettings = function() {
+  keyVisible = false;
+  _origLoadSettings();
+  setTimeout(() => {
+    document.querySelectorAll('.key-toggle').forEach(el => {
+      el.textContent = '👁';
+      el.classList.remove('showing');
+    });
+  }, 0);
+};
 
 document.getElementById('btnSettings').addEventListener('click', () => {
   loadSettings();
