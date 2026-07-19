@@ -2729,7 +2729,7 @@ function getLLMConfig() {
     provider: llmConfig.provider || 'deepseek',
     api_key: getApiKey(),
     base_url: llmConfig.base_url || '',
-    model: llmConfig.model || 'deepseek-chat',
+    model: llmConfig.model || 'deepseek-v4-pro',
     report_prompt: llmConfig.report_prompt || '',
   };
 }
@@ -2751,7 +2751,7 @@ function loadSettings() {
   document.getElementById('setKey_claude').value = keys.claude || '';
   document.getElementById('setKey_gemini').value = keys.gemini || '';
   document.getElementById('setBaseUrl').value = llmConfig.base_url || 'https://api.deepseek.com/v1/chat/completions';
-  document.getElementById('setModel').value = llmConfig.model || 'deepseek-chat';
+  document.getElementById('setModel').value = llmConfig.model || 'deepseek-v4-pro';
   document.getElementById('setReportPrompt').value = llmConfig.report_prompt || '';
   // Show/hide key fields based on provider
   updateProviderKeyFields(provider);
