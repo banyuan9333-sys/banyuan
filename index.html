@@ -1101,7 +1101,6 @@
     <div class="ms-timer" id="miniTimer"></div>
     <div class="ms-row"><span class="ms-label">语速</span><span class="ms-value" id="msSpeed">--</span></div>
     <div class="ms-row"><span class="ms-label">口头语</span><span class="ms-value" id="msFillers">--</span></div>
-    <div class="ms-row"><span class="ms-label">情绪</span><span class="ms-value" id="msEmotion">--</span></div>
   </div>
 </div>
 
@@ -1779,7 +1778,6 @@ function updateStats() {
 function updateMiniStats(charCount, durationSec, totalFillers, vagueCount) {
   const msSpeed  = document.getElementById('msSpeed');
   const msFillers= document.getElementById('msFillers');
-  const msEmotion= document.getElementById('msEmotion');
   const msTimer  = document.getElementById('miniTimer');
   if (!msSpeed) return;
 
@@ -1796,16 +1794,6 @@ function updateMiniStats(charCount, durationSec, totalFillers, vagueCount) {
   if (totalFillers > 15) msFillers.classList.add('bad');
   else if (totalFillers > 8) msFillers.classList.add('warn');
   else if (totalFillers > 0) msFillers.classList.add('good');
-
-  const totalEmo = emotionStats['积极'] + emotionStats['消极'];
-  if (totalEmo > 0) {
-    const posPct = Math.round(emotionStats['积极'] / totalEmo * 100);
-    msEmotion.textContent = posPct >= 60 ? '😊 积极' : posPct >= 40 ? '😐 中性' : '😟 消极';
-    msEmotion.className = 'ms-value ' + (posPct >= 60 ? 'good' : posPct >= 40 ? 'warn' : 'bad');
-  } else {
-    msEmotion.textContent = '--';
-    msEmotion.className = 'ms-value';
-  }
 
   // Timer above card
   if (isRecording && durationSec > 0) {
